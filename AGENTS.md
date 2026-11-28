@@ -59,7 +59,7 @@ window opens on the desktop and no real account is read. `dev/qa/*.jsonl` drive 
 fakes through omui's scripted QA (feature `qa`, which release builds and the PKGBUILD leave off):
 `dev/qa.sh` runs them on a private broadway display with no session bus, and any GTK warning fails a
 run. Widgets are found by accessible name, so two that look alike get their own
-(`Property::Label`). A script line `@gws <count> <pattern>` checks what reached the stand-in Google. README.md's
+(`Property::Label`). A script line `@gws <count> <pattern>` checks what reached the stand-in Google, and `@sibling <app>/gws/<account> <address>` stages another Cloud app's Google sign-in (the run then uses the built-in client). README.md's
 picture is `docs/screenshot.png`, taken by `dev/qa/accounts.jsonl`. `dev/qa/language.jsonl` switches the language with omui's QA
 `language` command into `dev/qa/da.json` (a few Danish strings only QA builds carry, registered by `main.rs`) and opens the shortcut overlay. Shots of the main window go to `CLOUD_CALENDAR_QA_SHOTS`; the editor and
 Accounts are windows of their own, which `shot` does not take, so their pictures are preview.sh's.
@@ -83,7 +83,9 @@ Accounts are windows of their own, which `shot` does not take, so their pictures
   (`Google::adopt`, from `accounts::sign_in`). It is a copy, never a shared directory. Several Google accounts
   are accounts of their own names (`--name`; the window's Google button uses `accounts::next_name`); each keeps
   its address in `gws/<name>/address`, a new one takes over an address not linked here yet, one signed in again
-  only its own, and `add` refuses an address another account has.
+  only its own, and `add` refuses an address another account has. With several addresses to take over, the
+  window's Google button asks which (`accounts::google_candidates`; `Link::Google { browser: true }` is its
+  "Another account…", which takes over nothing).
 - Provider limits are deliberate (repeating iCloud events read-only, HEY edits drop countdowns and
   need both start and end); keep the CLI/editor warnings (`edit_side_effects`) in sync with them.
 - The app's binary holds omui's Strata-derived code and Lucide icons: a change of the omui `rev`

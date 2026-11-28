@@ -45,6 +45,76 @@ impl Win {
         });
     }
 
+    /// Links one more Google account: google, then google-2, … When Cloudmail and Cloud Contacts are signed in to
+    /// several addresses none of the accounts here has, it asks which one is meant first; with one, or none, it goes
+    /// on as `cloud-calendar account add google` does (that one's sign-in, or the browser).
+    fn add_google(self: &Rc<Self>) {
+        self.status.label.remove_css_class("error");
+        self.status.set(|| tr("Looking at your Google sign-ins…"));
+        self.list.set_sensitive(false);
+        self.add_row.set_sensitive(false);
+        let win = self.clone();
+        glib::MainContext::default().spawn_local(async move {
+            // It asks Google about each sign-in the other apps have. A failure here is no reason not to link:
+            // the step itself says what is wrong.
+            let found = gio::spawn_blocking(api::accounts::google_candidates).await;
+            win.list.set_sensitive(true);
+            win.add_row.set_sensitive(true);
+            match found {
+                Ok(Ok(found)) if found.len() > 1 => {
+                    win.status.set_fixed("");
+                    win.ask_google(found);
+                }
+                _ => win.link_google(None, false),
+            }
+        });
+    }
+
+    /// `address`: the one the account is for. `browser`: sign in in the browser, taking over no other app's sign-in.
+    fn link_google(self: &Rc<Self>, address: Option<String>, browser: bool) {
+        self.run(
+            || tr("Signing in to Google… (finish in your browser)"),
+            move || {
+                let name = api::accounts::next_name("google")?;
+                api::accounts::add(Some(&name), Link::Google { address, browser }).map(|(_, note)| note)
+            },
+        );
+    }
+
+    /// Asks which of the addresses the other Cloud apps are signed in to the new account is for, or whether it is
+    /// for another one, which is signed in to in the browser. Cancel, Escape and closing it link nothing.
+    fn ask_google(self: &Rc<Self>, found: Vec<(String, &'static str)>) {
+        let question = omui::Dialog::new(Some(""), Some(""));
+        question.set_heading_translated("Which Google account?");
+        question.set_body_translated("Your other Cloud apps are signed in to these on this computer.");
+        let choices = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let choice = |address: Option<String>| {
+            let button = gtk::Button::new();
+            button.connect_clicked(glib::clone!(
+                #[strong(rename_to = win)]
+                self,
+                #[strong]
+                question,
+                move |_| {
+                    // Its own answer: the question goes without telling its handlers, and the account is linked.
+                    question.force_close();
+                    win.link_google(address.clone(), address.is_none());
+                }
+            ));
+            choices.append(&button);
+            button
+        };
+        for (address, app) in found {
+            // An address and an app's name, the same in every language.
+            choice(Some(address.clone())).set_label(&format!("{address} ({app})"));
+        }
+        i18n::bind_label(&choice(None), "Another account…");
+        question.set_extra_child(Some(choices.upcast_ref()));
+        question.add_response("cancel", "");
+        question.set_response_translated("cancel", "Cancel");
+        question.present(&self.window);
+    }
+
     /// Lists the linked accounts with whether each works.
     fn refresh(self: &Rc<Self>) {
         omui::clear(&self.list);
@@ -223,14 +293,7 @@ pub fn open(ui: &Rc<Ui>) {
     google.connect_clicked(glib::clone!(
         #[strong]
         win,
-        move |_| win.run(
-            || tr("Signing in to Google… (finish in your browser)"),
-            // One more Google account each time: google, then google-2, …
-            || {
-                let name = api::accounts::next_name("google")?;
-                api::accounts::add(Some(&name), Link::Google { address: None }).map(|(_, note)| note)
-            }
-        )
+        move |_| win.add_google()
     ));
 
     let close = gtk::Button::new();

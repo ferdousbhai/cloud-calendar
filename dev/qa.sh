@@ -15,7 +15,9 @@ set -Eeuo pipefail
 # back that many weeks with the app's `h` key. A line `@gws <count> <pattern>` is checked once the app has ended: the
 # stand-in `gws` must have been run that many times with arguments matching the pattern (an extended regular
 # expression over its tab-separated arguments), which is how a script tells what was sent to the account from what
-# the window shows.
+# the window shows. A line `@sibling <app>/gws/<account> <address>` puts a Google sign-in of that address where another
+# Cloud app (cloudmail, cloud-contacts) keeps one, as the stand-in `gws` keeps them; a script with such lines runs with
+# the built-in Google client, the one the apps share a sign-in under, where the others run with a client of their own.
 (( $# >= 2 )) || { echo "usage: dev/qa.sh <app-binary> <script.jsonl>..." >&2; exit 2; }
 app=$(realpath -- "$1")
 shift
@@ -70,11 +72,22 @@ for script in "$@"; do
   mkdir -p "$run"/{home,config/cloud-calendar/gws/google,state,data,cache}
   printf '[accounts.%s]\n\n' google hey icloud > "$run/config/cloud-calendar/config.toml"
   : > "$run/config/cloud-calendar/gws/google/credentials.enc"
+  client=(CLOUD_CALENDAR_GOOGLE_CLIENT_ID=qa CLOUD_CALENDAR_GOOGLE_CLIENT_SECRET=qa)
+  secret=qa
   while IFS= read -r line; do
     if [[ $line == '@to-fakes' ]]; then
       for (( n = 0; n < days / 7; n++ )); do printf '%s\n' '{"do":"key","keys":"h"}'; done
     elif [[ $line == '@gws '* ]]; then
       printf '%s\n' "${line#@gws }" >> "$run/gws.expected"
+    elif [[ $line == '@sibling '* ]]; then
+      read -r _ where address <<< "$line"
+      mkdir -p "$run/config/$where"
+      : > "$run/config/$where/.encryption_key"
+      printf '{"token_valid":true,"user":"%s","scopes":["%s","%s"]}\n' "$address" \
+        https://www.googleapis.com/auth/calendar.events \
+        https://www.googleapis.com/auth/calendar.calendarlist.readonly > "$run/config/$where/credentials.enc"
+      client=()
+      secret=$(sed -n 's/^pub const GOOGLE_CLIENT_SECRET: &str = "\(.*\)";$/\1/p' "$fakes/../../cloud-calendar-api/src/google.rs")
     else
       printf '%s\n' "$line"
     fi
@@ -87,13 +100,14 @@ for script in "$@"; do
   (
     cd "$shots"
     exec env -u WAYLAND_DISPLAY -u DISPLAY -u GTK_THEME -u HYPRLAND_INSTANCE_SIGNATURE \
+      -u CLOUD_CALENDAR_GOOGLE_CLIENT_ID -u CLOUD_CALENDAR_GOOGLE_CLIENT_SECRET \
       DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent \
       HOME="$run/home" XDG_CONFIG_HOME="$run/config" XDG_STATE_HOME="$run/state" XDG_DATA_HOME="$run/data" \
       XDG_CACHE_HOME="$run/cache" XDG_RUNTIME_DIR="$root/runtime" LC_ALL=C TZ=UTC \
       CLOUD_CALENDAR_HEY_COMMAND="$fakes/fake-hey" CLOUD_CALENDAR_GWS_COMMAND="$fakes/fake-gws" \
-      CLOUD_CALENDAR_NOTIFY_COMMAND="$fakes/fake-notify" CLOUD_CALENDAR_BROWSER=true FAKE_GWS_SECRET=qa \
+      CLOUD_CALENDAR_NOTIFY_COMMAND="$fakes/fake-notify" CLOUD_CALENDAR_BROWSER=true FAKE_GWS_SECRET="$secret" \
       FAKE_GWS_LOG="$run/gws.log" \
-      CLOUD_CALENDAR_GOOGLE_CLIENT_ID=qa CLOUD_CALENDAR_GOOGLE_CLIENT_SECRET=qa \
+      "${client[@]}" \
       GDK_BACKEND=broadway BROADWAY_DISPLAY=":$display" OMUI_QA=1 OMUI_QA_INPUT="127.0.0.1:$port" OMUI_QA_FD=3 \
       timeout "${OMUI_QA_TIMEOUT:-120}" "$app" <"$run/script.jsonl" 3>"$run/answers"
   ) &

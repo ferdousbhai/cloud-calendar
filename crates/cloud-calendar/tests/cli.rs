@@ -533,7 +533,7 @@ fn google_takes_over_another_cloud_apps_sign_in() {
         v["summary"]
             .as_str()
             .unwrap()
-            .contains("as sam@gmail.com, with Cloudmail's sign-in"),
+            .contains("as sam@gmail.com, with the sign-in from Cloudmail"),
         "{v}"
     );
     assert_eq!(logins(&home), 0, "no browser sign-in");
@@ -644,7 +644,7 @@ fn several_google_accounts_each_take_over_their_own_address() {
         v["summary"]
             .as_str()
             .unwrap()
-            .contains("as work@example.com, with Cloud Contacts's sign-in"),
+            .contains("as work@example.com, with the sign-in from Cloud Contacts"),
         "{v}"
     );
     assert_eq!(logins(&home), 0);

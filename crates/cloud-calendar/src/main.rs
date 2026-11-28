@@ -362,6 +362,7 @@ fn account(a: AccountCommand) -> api::Result<Out> {
                 "icloud" => api::accounts::Link::ICloud,
                 "google" => api::accounts::Link::Google {
                     address: args.address.clone(),
+                    browser: false,
                 },
                 "hey" => api::accounts::Link::Hey {
                     account: args.hey_account.clone(),

@@ -24,9 +24,11 @@ pub const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(600);
 #[derive(Debug, Clone, PartialEq)]
 pub enum Link {
     ICloud,
-    /// `address`: the Google address the account is for, when it matters which.
+    /// `address`: the Google address the account is for, when it matters which. `browser`: sign in in the
+    /// browser even when another Cloud app has a sign-in that could be taken over, for an account none has.
     Google {
         address: Option<String>,
+        browser: bool,
     },
     Hey {
         account: Option<String>,
@@ -87,8 +89,8 @@ pub fn icloud_sign_in() -> Result<()> {
 }
 
 /// `adding`: a new account, which must not be of a Google address another account here has. `want`: the Google
-/// address a new account is for.
-fn sign_in(name: &str, cfg: &AccountConfig, adding: bool, want: Option<&str>) -> Result<String> {
+/// address a new account is for. `browser`: no other app's sign-in is taken over.
+fn sign_in(name: &str, cfg: &AccountConfig, adding: bool, want: Option<&str>, browser: bool) -> Result<String> {
     match cfg.provider(name) {
         "icloud" => {
             icloud_sign_in()?;
@@ -106,10 +108,11 @@ fn sign_in(name: &str, cfg: &AccountConfig, adding: bool, want: Option<&str>) ->
             {
                 return Err(Error::bad_request(format!("{want} is already linked here as {other}")));
             }
-            if !google.works()
+            if !browser
+                && !google.works()
                 && let Some((address, app)) = google.adopt(want)
             {
-                return Ok(format!("signed in to Google as {address}, with {app}'s sign-in"));
+                return Ok(format!("signed in to Google as {address}, with the sign-in from {app}"));
             }
             google.login()?;
             let Some(address) = google.address() else {
@@ -151,6 +154,14 @@ pub fn next_name(provider: &str) -> Result<String> {
         .unwrap_or_default())
 }
 
+/// The Google addresses another account could take over from Cloudmail or Cloud Contacts, each with that app's
+/// name (`Google::candidates`): with several, the window asks which one is meant. It asks Google about each
+/// sign-in, so it is not for the main thread.
+pub fn google_candidates() -> Result<Vec<(String, &'static str)>> {
+    let name = next_name("google")?;
+    Ok(Google::new(&name, &AccountConfig::default()).candidates())
+}
+
 /// Links an account and signs in to it; returns its name and what happened.
 pub fn add(name: Option<&str>, link: Link) -> Result<(String, String)> {
     let provider = link.provider();
@@ -184,11 +195,11 @@ pub fn add(name: Option<&str>, link: Link) -> Result<(String, String)> {
         Link::ICloud | Link::Google { .. } => {}
         Link::Hey { account } => cfg.account = account.clone().filter(|a| !a.trim().is_empty()),
     }
-    let want = match &link {
-        Link::Google { address } => address.as_deref().map(|a| a.trim().to_lowercase()),
-        _ => None,
+    let (want, browser) = match &link {
+        Link::Google { address, browser } => (address.as_deref().map(|a| a.trim().to_lowercase()), *browser),
+        _ => (None, false),
     };
-    let note = sign_in(&name, &cfg, true, want.as_deref().filter(|a| !a.is_empty()))?;
+    let note = sign_in(&name, &cfg, true, want.as_deref().filter(|a| !a.is_empty()), browser)?;
     config::update(|config| {
         free(config)?;
         config.accounts.insert(name.clone(), cfg);
@@ -204,7 +215,7 @@ pub fn login(name: &str) -> Result<String> {
         .accounts
         .get(name)
         .ok_or_else(|| Error::new(ErrorKind::NotFound, format!("no account named {name}")))?;
-    sign_in(name, cfg, false, None)
+    sign_in(name, cfg, false, None, false)
 }
 
 /// Unlinks an account and forgets what Cloud Calendar kept for it.

@@ -1,0 +1,39 @@
+# The Accounts window's Google button when Cloudmail and Cloud Contacts are signed in to two Google addresses none of
+# the accounts here has: it asks which one the new account is for. dev/qa.sh runs it (bin/check runs all). The stand-in
+# gws signs in at once as me@gmail.com: no browser opens.
+@sibling cloudmail/gws/gmail sam@gmail.com
+@sibling cloud-contacts/gws/google work@example.com
+{"do":"wait","role":"label","name":"iCloud: icloud-session failed (Failed to connect to address `unix:path=/nonexistent`: No such file or directory (os error 2))","visible":true}
+{"do":"click","role":"button","name":"Manage accounts"}
+{"do":"wait","role":"window","name":"Accounts","visible":true}
+{"do":"wait","role":"label","name":"✓ Google (google)","visible":true}
+# Cancel links nothing.
+{"do":"click","role":"button","name":"Google"}
+{"do":"wait","dialog":"Which Google account?"}
+{"do":"wait","role":"button","name":"sam@gmail.com (Cloudmail)","visible":true}
+{"do":"wait","role":"button","name":"work@example.com (Cloud Contacts)","visible":true}
+{"do":"click","role":"button","name":"Cancel"}
+{"do":"wait","dialog":null}
+{"do":"wait","role":"button","name":"Google","sensitive":true}
+# Another account… is the browser's, with nothing taken over.
+{"do":"click","role":"button","name":"Google"}
+{"do":"wait","dialog":"Which Google account?"}
+{"do":"click","role":"button","name":"Another account…"}
+{"do":"wait","dialog":null}
+{"do":"wait","role":"label","name":"signed in to Google as me@gmail.com","visible":true}
+{"do":"wait","role":"label","name":"✓ Google (google-2)","visible":true}
+# One of the two, chosen: that app's sign-in is taken over.
+{"do":"click","role":"button","name":"Google"}
+{"do":"wait","dialog":"Which Google account?"}
+{"do":"click","role":"button","name":"work@example.com (Cloud Contacts)"}
+{"do":"wait","dialog":null}
+{"do":"wait","role":"label","name":"signed in to Google as work@example.com, with the sign-in from Cloud Contacts","visible":true}
+{"do":"wait","role":"label","name":"✓ Google (google-3)","visible":true}
+# One address is left, so there is nothing to ask.
+{"do":"click","role":"button","name":"Google"}
+{"do":"wait","role":"label","name":"signed in to Google as sam@gmail.com, with the sign-in from Cloudmail","visible":true}
+{"do":"wait","role":"label","name":"✓ Google (google-4)","visible":true}
+@gws 1 ^auth	login
+{"do":"key","keys":"Escape"}
+{"do":"wait","role":"window","name":"Accounts","visible":false}
+{"do":"quit"}

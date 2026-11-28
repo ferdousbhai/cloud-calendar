@@ -10,6 +10,7 @@
   "All day": "All day",
   "all day": "all day",
   "all day, until {}": "all day, until {}",
+  "Another account…": "Another account…",
   "Calendar": "Calendar",
   "Cancel": "Cancel",
   "Checking accounts…": "Checking accounts…",
@@ -34,6 +35,7 @@
   "Linked accounts": "Linked accounts",
   "Loading…": "Loading…",
   "Location": "Location",
+  "Looking at your Google sign-ins…": "Looking at your Google sign-ins…",
   "Manage accounts": "Manage accounts",
   "Move between the buttons, the search and the events": "Move between the buttons, the search and the events",
   "New event": "New event",
@@ -88,6 +90,8 @@
   "Today (t)": "Today (t)",
   "Undo": "Undo",
   "Week or agenda (a)": "Week or agenda (a)",
+  "Which Google account?": "Which Google account?",
+  "Your other Cloud apps are signed in to these on this computer.": "Your other Cloud apps are signed in to these on this computer.",
   "YYYY-MM-DD": "YYYY-MM-DD",
   "{} – {}": "{} – {}"
 }

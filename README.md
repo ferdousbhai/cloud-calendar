@@ -97,7 +97,9 @@ Several Google accounts work side by side, each under a name of its own:
 cloud-calendar account add google --name work   # its IDs start with work:
 ```
 
-In the window, the Google button under Accounts links one more each time (`google`, `google-2`, …).
+In the window, the Google button under Accounts links one more each time (`google`, `google-2`, …),
+and asks which address it is for when the other apps are signed in to several: one of theirs, or
+"Another account…" for one you sign in to in the browser.
 A new account takes over the sign-in of an address Cloudmail or Cloud Contacts has and Cloud
 Calendar doesn't yet, one address at a time; with none left, the browser opens for you to choose
 the account. `--address you@example.com` says which address a new account is for. The same
