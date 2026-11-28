@@ -36,7 +36,22 @@ if ((gtk)); then
   # accounts, on a private broadway display; any GTK warning fails it. Only this build has omui's QA in it.
   step "app QA (dev/qa)"
   cargo build --locked -p cloud-calendar-gtk --features qa
-  dev/qa.sh "${CARGO_TARGET_DIR:-target}/debug/cloud-calendar-gtk" dev/qa/*.jsonl
+  # Each script gets a display, a home and stand-in accounts of its own from dev/qa.sh, and most of its time is spent
+  # waiting on the window: side by side they take as long as the slowest. Each one's transcript is shown whole, in
+  # this order, when it's done.
+  logs=$(mktemp -d)
+  trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "${logs:?}"' EXIT
+  pids=()
+  for script in dev/qa/*.jsonl; do
+    dev/qa.sh "${CARGO_TARGET_DIR:-target}/debug/cloud-calendar-gtk" "$script" >"$logs/${#pids[@]}" 2>&1 &
+    pids+=($!)
+  done
+  failed=0
+  for i in "${!pids[@]}"; do
+    wait "${pids[$i]}" || failed=1
+    cat "$logs/$i"
+  done
+  ((failed == 0)) || { echo "app QA failed" >&2; exit 1; }
 fi
 
 step "packaging"
