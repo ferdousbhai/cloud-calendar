@@ -43,7 +43,8 @@ event notifications through `omarchy-notification-send`. Calendar sibling of clo
 ## Commands
 
 ```sh
-bin/check                        # rustfmt, clippy -D warnings, tests, app QA, installer tests; .githooks/pre-push and CI (check.yml) run it
+bin/check                        # rustfmt, clippy -D warnings, tests, app QA, installer tests; CI (check.yml) runs it
+bin/check --changed              # only what the change can affect; .githooks/pre-push runs it so, against what the remote has
 CHECK_NO_GTK=1 bin/check         # without gtk4: the CLI and the library alone (otherwise missing gtk4 fails it)
 git config core.hooksPath .githooks   # once per clone (NO_CHECK=1 skips the hook)
 cargo build --release            # target/release/cloud-calendar and cloud-calendar-gtk (what `cloud-calendar open` runs)
@@ -65,6 +66,19 @@ run. Widgets are found by accessible name, so two that look alike get their own
 picture is `docs/screenshot.png`, taken by `dev/qa/accounts.jsonl`. `dev/qa/language.jsonl` switches the language with omui's QA
 `language` command into `dev/qa/da.json` (a few Danish strings only QA builds carry, registered by `main.rs`) and opens the shortcut overlay. Shots of the main window go to `CLOUD_CALENDAR_QA_SHOTS`; the editor and
 Accounts are windows of their own, which `shot` does not take, so their pictures are preview.sh's.
+
+`bin/check --changed [BASE]` runs only the groups of checks (`rust`: clippy and the tests; `qa`: the window QA) that
+the files differing between BASE and the working tree can affect, and says first which and why (`--list`: says it
+and runs nothing; BASE defaults to where HEAD left origin's main). The rules are the table in
+`bin/check-changed.rules`, one line a path pattern, with the links folders do not show (SKILL.md is compiled into the
+command line, `tests/cli.rs` runs `packaging/compat/cloud-calendar-gtk`, the window QA runs on the CLI tests' fakes
+and compiles `dev/qa/da.json` in): a new such link is a new line there and an example in `bin/check-changed.cases`. A path no rule covers, a base
+this clone lacks, and anything the build or the check is made of (Cargo.toml, Cargo.lock, bin/check, the workflows)
+run everything, as `CHECK_ALL=1` does; `bin/test-check-changed`, which bin/check always runs, holds it to that.
+`bin/check-changed`, `bin/test-check-changed` and the hook are the same file in each Cloud app. The hook checks a
+push so, and CI a push to main, against the commit main was at when that commit's own run passed. Everything still
+runs for a tag, a pull request, by hand (Actions, "Run workflow") and on main every night; a group that was skipped
+is named in the last line and in the run's summary, and has not passed.
 
 ## Conventions and gotchas
 
@@ -94,4 +108,5 @@ Accounts are windows of their own, which `shot` does not take, so their pictures
   keeps `THIRD_PARTY_NOTICES.md` (installed by the PKGBUILD) true.
 - Release: bump `version` in the root `Cargo.toml` and `pkgver` in the PKGBUILD together, tag
   `vX.Y.Z`, draft the GitHub release, then `bin/release X.Y.Z` (signing key lives only in the
-  maintainer's keyring, never CI). Do not run release scripts unless asked.
+  maintainer's keyring, never CI; it waits for the tag's own Check run, which is always the full check, and refuses
+  without it). Do not run release scripts unless asked.

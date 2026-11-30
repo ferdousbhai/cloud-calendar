@@ -1,0 +1,64 @@
+# What `bin/check --changed` runs for a changed path: this repository's rules, read by bin/check-changed (whose
+# header has the form). Every rule a path matches counts; a path no rule matches runs everything, so a new folder is
+# checked in full until it has a line here. bin/check-changed.cases has an example for each line, and
+# bin/test-check-changed fails a line that has none.
+#
+# What bin/check runs whatever changed is not here: the shared support, rustfmt, the installer's and the release
+# scripts' tests, the scripts' syntax and the test of these rules, a few seconds together.
+#
+#   rust  clippy and cargo test over the three crates, and the libraries the command line links
+#   qa    the window built with feature `qa` and driven through dev/qa, and the libraries that build links
+
+groups: rust qa
+
+# The three crates, as one: the window is built on the library, and dev/qa.sh runs it on the stand-ins kept with the
+# command line's tests (crates/cloud-calendar/tests/fake-{gws,hey,notify}) and reads the library's google.rs.
+crates/*                                  rust qa
+
+# The window QA's own: its scripts, and the stand-in Danish.
+dev/qa.sh                                 qa
+dev/qa/*                                  qa       # gtk's main.rs compiles da.json in, under feature `qa` alone
+
+# Read by the crates from outside their folders.
+skills/*                                  rust     # the command line's main.rs compiles SKILL.md in
+packaging/compat/cloud-calendar-gtk       rust     # tests/cli.rs runs the old command's launcher
+packaging/check-links.sh                  rust qa  # run over the binaries those two build
+
+# What the build and the check themselves are made of.
+Cargo.toml                                everything
+Cargo.lock                                everything
+rustfmt.toml                              everything
+bin/check                                 everything
+bin/check-changed*                        everything
+bin/test-check-changed                    everything
+.githooks/*                               everything
+.github/workflows/*                       everything
+
+# Checked by what always runs, or by nothing bin/check has: prose, pictures, dev/preview.sh (syntax alone), the
+# PKGBUILD, the installer and the release scripts (packaging/repo's tests; the package itself is built for a tag, by
+# packages.yml), the units the package installs, the shared support's record (bin/check-shared-support), and the
+# agent skills kept for working here (.agents/skills, with Claude Code's links to them in .claude/skills), which
+# nothing builds, ships or tests: the skill the command installs is skills/, above.
+README.md                                 nothing
+AGENTS.md                                 nothing
+CLAUDE.md                                 nothing
+SHARED_SUPPORT.md                         nothing
+THIRD_PARTY_NOTICES.md                    nothing
+LICENSE                                   nothing
+docs/*                                    nothing
+.agents/*                                 nothing
+.claude/*                                 nothing
+.gitignore                                nothing
+.git-blame-ignore-revs                    nothing
+.github/FUNDING.yml                       nothing
+dev/preview.sh                            nothing
+shared-support.json                       nothing
+bin/check-shared-support                  nothing
+bin/arch-run                              nothing
+bin/build-package                         nothing
+bin/release                               nothing
+bin/verify-release                        nothing
+packaging/aur/cloud-calendar/PKGBUILD     nothing
+packaging/repo/*                          nothing
+packaging/systemd/*                       nothing
+packaging/test-check-links.sh             nothing

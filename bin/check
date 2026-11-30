@@ -1,14 +1,53 @@
 #!/bin/bash
-# Every check a change must pass, run on this machine. .githooks/pre-push runs it before a push
+# Every check a change must pass, run on this machine. .githooks/pre-push runs it before a push, with --changed
 # (NO_CHECK=1 skips it); enable the hook once per clone with `git config core.hooksPath .githooks`.
+#
+# `bin/check --changed [BASE]` runs only the groups of checks that the files differing between BASE and the working
+# tree can affect, by the table in bin/check-changed.rules, and first says which and why; `--list` says it and runs
+# nothing. BASE defaults to where HEAD left the remote's default branch. In any doubt it runs everything, as
+# CHECK_ALL=1 makes it. The hook and a push to main in CI run it so; a tag's run, the nightly one and a release are
+# checked in full.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
+step() { printf '\n==> %s\n' "$*"; }
+
+usage() { echo "usage: bin/check [--changed [--list] [BASE]]" >&2; exit 2; }
+changed=0 list=0 base=""
+for argument in "$@"; do
+  case $argument in
+    --changed) changed=1 ;;
+    --list) list=1 ;;
+    -*) usage ;;
+    *) [[ -z $base ]] || usage; base=$argument ;;
+  esac
+done
+((changed)) || [[ $list == 0 && -z $base ]] || usage
+
+# Whether a group of checks runs: all do, unless --changed found that the change cannot affect one. A selector that
+# cannot be read, or fails, leaves all of them running.
+CHANGED_RUN=everything CHANGED_GROUPS=()
+selected() { [[ $CHANGED_RUN == everything || " $CHANGED_RUN " == *" $1 "* || " ${CHANGED_GROUPS[*]} " != *" $1 "* ]]; }
+if ((changed)); then
+  step "what this change affects (bin/check-changed.rules)"
+  # shellcheck source=bin/check-changed
+  if source bin/check-changed 2>/dev/null; then
+    changed_select bin/check-changed.rules "$base" || { CHANGED_RUN=everything; echo "everything: the selector failed"; }
+  else
+    CHANGED_RUN=everything
+    echo "everything: bin/check-changed cannot be read"
+  fi
+  # What the checks below go by, said from it, so that the decision above cannot say one thing and the run do another.
+  echo "selected: $CHANGED_RUN"
+  ((list == 0)) || exit 0
+fi
+
 # Validate vendored support before the more expensive product checks.
 python3 bin/check-shared-support
 
-step() { printf '\n==> %s\n' "$*"; }
+step "what --changed runs (bin/test-check-changed)"
+bin/test-check-changed
 
 # The desktop app needs GTK 4, and its QA the broadway display that comes with it. A machine without them has not
 # checked the app, so that fails here and in CI; CHECK_NO_GTK=1 says so on purpose and checks the CLI and the library
@@ -26,45 +65,68 @@ fi
 
 step "rustfmt (fix with: cargo fmt --all)"
 cargo fmt --all -- --check
-step "clippy"
-cargo clippy --locked "${crates[@]}" --all-targets -- -D warnings
-step "cargo test"
-cargo test --locked "${crates[@]}"
+skipped=()
+if selected rust; then
+  step "clippy"
+  cargo clippy --locked "${crates[@]}" --all-targets -- -D warnings
+  step "cargo test"
+  cargo test --locked "${crates[@]}"
+else
+  skipped+=(rust)
+fi
 
 if ((gtk)); then
-  # The app driven through its views, the editor, Accounts and its questions about unsaved work on the stand-in
-  # accounts, on a private broadway display; any GTK warning fails it. Only this build has omui's QA in it.
-  step "app QA (dev/qa)"
-  cargo build --locked -p cloud-calendar-gtk --features qa
-  # Each script gets a display, a home and stand-in accounts of its own from dev/qa.sh, and most of its time is spent
-  # waiting on the window: side by side they take as long as the slowest. Each one's transcript is shown whole, in
-  # this order, when it's done.
-  logs=$(mktemp -d)
-  trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "${logs:?}"' EXIT
-  pids=()
-  for script in dev/qa/*.jsonl; do
-    dev/qa.sh "${CARGO_TARGET_DIR:-target}/debug/cloud-calendar-gtk" "$script" >"$logs/${#pids[@]}" 2>&1 &
-    pids+=($!)
-  done
-  failed=0
-  for i in "${!pids[@]}"; do
-    wait "${pids[$i]}" || failed=1
-    cat "$logs/$i"
-  done
-  ((failed == 0)) || { echo "app QA failed" >&2; exit 1; }
+  if selected qa; then
+    # The app driven through its views, the editor, Accounts and its questions about unsaved work on the stand-in
+    # accounts, on a private broadway display; any GTK warning fails it. Only this build has omui's QA in it.
+    step "app QA (dev/qa)"
+    cargo build --locked -p cloud-calendar-gtk --features qa
+    # Each script gets a display, a home and stand-in accounts of its own from dev/qa.sh, and most of its time is
+    # spent waiting on the window: side by side they take as long as the slowest. Each one's transcript is shown
+    # whole, in this order, when it's done.
+    logs=$(mktemp -d)
+    trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "${logs:?}"' EXIT
+    pids=()
+    for script in dev/qa/*.jsonl; do
+      dev/qa.sh "${CARGO_TARGET_DIR:-target}/debug/cloud-calendar-gtk" "$script" >"$logs/${#pids[@]}" 2>&1 &
+      pids+=($!)
+    done
+    failed=0
+    for i in "${!pids[@]}"; do
+      wait "${pids[$i]}" || failed=1
+      cat "$logs/$i"
+    done
+    ((failed == 0)) || { echo "app QA failed" >&2; exit 1; }
+  else
+    skipped+=(qa)
+  fi
 fi
 
 # The binaries built above link nothing an older Omarchy ring lacks; the PKGBUILD holds the package's own to the same.
-step "links (packaging/check-links.sh)"
-binaries=("${CARGO_TARGET_DIR:-target}/debug/cloud-calendar")
-((!gtk)) || binaries+=("${CARGO_TARGET_DIR:-target}/debug/cloud-calendar-gtk")
-bash packaging/check-links.sh "${binaries[@]}"
+# The tests build the command line and the window QA the window, so each is looked at when its group ran: one that
+# was not built now has nothing new in it.
+binaries=()
+! selected rust || binaries+=("${CARGO_TARGET_DIR:-target}/debug/cloud-calendar")
+! { ((gtk)) && selected qa; } || binaries+=("${CARGO_TARGET_DIR:-target}/debug/cloud-calendar-gtk")
+if ((${#binaries[@]})); then
+  step "links (packaging/check-links.sh)"
+  bash packaging/check-links.sh "${binaries[@]}"
+fi
 
 step "packaging"
 bash packaging/repo/test.sh
 python3 packaging/repo/test_arch.py
 bash packaging/test-check-links.sh
-bash -n bin/arch-run packaging/aur/cloud-calendar/PKGBUILD bin/build-package bin/release bin/verify-release .githooks/pre-push dev/preview.sh dev/qa.sh
+# bash -n reads one script (the rest would be its arguments), so one at a time.
+for script in bin/arch-run packaging/aur/cloud-calendar/PKGBUILD bin/build-package bin/release bin/verify-release \
+  .githooks/pre-push dev/preview.sh dev/qa.sh bin/check-changed bin/test-check-changed; do
+  bash -n "$script"
+done
 sh -n packaging/compat/cloud-calendar-gtk
 
-printf '\nAll checks passed.\n'
+if ((${#skipped[@]})); then
+  # Not the full run's line: what was skipped has not passed.
+  printf '\nThe checks this change affects passed. Not run: %s (bin/check runs everything).\n' "${skipped[*]}"
+else
+  printf '\nAll checks passed.\n'
+fi

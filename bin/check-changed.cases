@@ -1,0 +1,99 @@
+# Examples for bin/check-changed.rules, which bin/test-check-changed holds it to: changed paths, `=>`, and what
+# runs for them: groups, `nothing`, or `everything`. Every line of the rules needs a path here that it matches.
+
+# The three crates, as one.
+crates/cloud-calendar-api/src/google.rs                 => rust qa
+crates/cloud-calendar-api/src/i18n/en.json              => rust qa
+crates/cloud-calendar-api/tests/google_takeover.rs      => rust qa
+crates/cloud-calendar-api/Cargo.toml                    => rust qa
+crates/cloud-calendar-gtk/src/ui.rs                     => rust qa
+crates/cloud-calendar-gtk/src/style.css                 => rust qa
+crates/cloud-calendar-gtk/src/i18n/en.json              => rust qa
+crates/cloud-calendar-gtk/src/recall_client.rs          => rust qa
+crates/cloud-calendar-gtk/data/cloud-calendar.desktop   => rust qa
+crates/cloud-calendar-gtk/Cargo.toml                    => rust qa
+
+crates/cloud-calendar/src/main.rs                       => rust qa
+crates/cloud-calendar/src/agent_skill.rs                => rust qa
+crates/cloud-calendar/Cargo.toml                        => rust qa
+crates/cloud-calendar/tests/cli.rs                      => rust qa
+# The stand-ins the window QA runs on are the command line's tests' own.
+crates/cloud-calendar/tests/fake-gws                    => rust qa
+crates/cloud-calendar/tests/fake-hey                    => rust qa
+crates/cloud-calendar/tests/fake-notify                 => rust qa
+# A crate there is none of yet is checked as the others are.
+crates/cloud-calendar-web/src/main.rs                   => rust qa
+
+# The window QA's own.
+dev/qa.sh                                               => qa
+dev/qa/week.jsonl                                       => qa
+dev/qa/da.json                                          => qa
+dev/qa/accounts.jsonl dev/qa/editor.jsonl               => qa
+
+# Read by the crates from outside their folders.
+skills/cloud-calendar/SKILL.md                          => rust
+packaging/compat/cloud-calendar-gtk                     => rust
+packaging/check-links.sh                                => rust qa
+
+# What the build and the check are made of.
+Cargo.toml                                              => everything
+Cargo.lock                                              => everything
+rustfmt.toml                                            => everything
+bin/check                                               => everything
+bin/check-changed                                       => everything
+bin/check-changed.rules                                 => everything
+bin/check-changed.cases                                 => everything
+bin/test-check-changed                                  => everything
+.githooks/pre-push                                      => everything
+.github/workflows/check.yml                             => everything
+.github/workflows/packages.yml                          => everything
+.github/workflows/verify-release.yml                    => everything
+
+# What always runs covers these, or nothing does.
+README.md                                               => nothing
+AGENTS.md                                               => nothing
+CLAUDE.md                                               => nothing
+SHARED_SUPPORT.md                                       => nothing
+THIRD_PARTY_NOTICES.md                                  => nothing
+LICENSE                                                 => nothing
+docs/screenshot.png                                     => nothing
+.agents/skills/faster-ci/SKILL.md                       => nothing
+.agents/skills/faster-ci/scripts/ci-times               => nothing
+.claude/skills/faster-ci                                => nothing
+.agents/skills/faster-ci/SKILL.md .claude/skills/faster-ci dev/qa/week.jsonl => qa
+.gitignore                                              => nothing
+.git-blame-ignore-revs                                  => nothing
+.github/FUNDING.yml                                     => nothing
+dev/preview.sh                                          => nothing
+shared-support.json                                     => nothing
+bin/check-shared-support                                => nothing
+bin/arch-run                                            => nothing
+bin/build-package                                       => nothing
+bin/release                                             => nothing
+bin/verify-release                                      => nothing
+packaging/aur/cloud-calendar/PKGBUILD                   => nothing
+packaging/repo/install.sh                               => nothing
+packaging/repo/add_signed_repo.sha256                   => nothing
+packaging/repo/test_arch.py                             => nothing
+packaging/systemd/cloud-calendar-notify.timer           => nothing
+packaging/test-check-links.sh                           => nothing
+
+# Together: every rule a path matches counts, and one path that means everything decides.
+AGENTS.md README.md                                     => nothing
+AGENTS.md skills/cloud-calendar/SKILL.md                => rust
+skills/cloud-calendar/SKILL.md dev/qa/editor.jsonl      => rust qa
+AGENTS.md dev/qa/editor.jsonl docs/screenshot.png       => qa
+AGENTS.md Cargo.lock                                    => everything
+dev/qa/editor.jsonl .github/workflows/check.yml         => everything
+Cargo.toml Cargo.lock packaging/aur/cloud-calendar/PKGBUILD => everything
+
+# A path no rule covers is everything, alone or among others, and so is a file beside one that has a rule.
+web/index.html                                          => everything
+AGENTS.md scripts/new.sh                                => everything
+dev/new-tool.sh                                         => everything
+packaging/aur/cloud-calendar/cloud-calendar.install     => everything
+packaging/compat/cloud-calendar                         => everything
+bin/new-script                                          => everything
+README.md.orig                                          => everything
+rust-toolchain.toml                                     => everything
+Makefile                                                => everything
