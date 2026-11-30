@@ -54,9 +54,16 @@ if ((gtk)); then
   ((failed == 0)) || { echo "app QA failed" >&2; exit 1; }
 fi
 
+# The binaries built above link nothing an older Omarchy ring lacks; the PKGBUILD holds the package's own to the same.
+step "links (packaging/check-links.sh)"
+binaries=("${CARGO_TARGET_DIR:-target}/debug/cloud-calendar")
+((!gtk)) || binaries+=("${CARGO_TARGET_DIR:-target}/debug/cloud-calendar-gtk")
+bash packaging/check-links.sh "${binaries[@]}"
+
 step "packaging"
 bash packaging/repo/test.sh
 python3 packaging/repo/test_arch.py
+bash packaging/test-check-links.sh
 bash -n bin/arch-run packaging/aur/cloud-calendar/PKGBUILD bin/build-package bin/release bin/verify-release .githooks/pre-push dev/preview.sh dev/qa.sh
 sh -n packaging/compat/cloud-calendar-gtk
 

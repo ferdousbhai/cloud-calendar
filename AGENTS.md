@@ -34,7 +34,9 @@ event notifications through `omarchy-notification-send`. Calendar sibling of clo
   systemd user units, and `packaging/compat/cloud-calendar-gtk`, the old command kept for bindings and older
   notifications).
   `packaging/systemd/` — `cloud-calendar-notify.{service,timer}` (runs `cloud-calendar notify`
-  every minute). `packaging/repo/` — the signed-repo `install.sh` and its tests.
+  every minute). `packaging/repo/` — the signed-repo `install.sh` and its tests. `packaging/check-links.sh` lists
+  the shared libraries a binary may link and the newest glibc it may need, so that a package built on the newest
+  ring loads on the older ones: the PKGBUILD's `package()` runs it over all it ships, `bin/check` over its own builds.
 - `bin/build-package <arch>` — native, unsigned package build; `bin/arch-run` wraps it in a disposable Arch chroot for CI;
   `bin/release <version>` — maintainer-only signing and publishing; `bin/verify-release`.
 
