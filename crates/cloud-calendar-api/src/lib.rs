@@ -3,6 +3,7 @@
 //! CLI and GTK app.
 
 pub mod accounts;
+pub mod bar;
 mod concurrency;
 pub mod config;
 pub mod error;

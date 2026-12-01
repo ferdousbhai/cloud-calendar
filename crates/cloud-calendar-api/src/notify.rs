@@ -5,6 +5,9 @@
 //! The next day's timed events are cached for `REFRESH` so the timer doesn't ask every account
 //! every minute; what was sent is remembered so nothing is sent twice. All-day events aren't
 //! notified.
+//!
+//! The same read fetches the week from today for Omarchy's bar, and every run writes the bar's
+//! small file from it (`bar.rs`).
 
 use chrono::{DateTime, Local, Utc};
 use serde::{Deserialize, Serialize};
@@ -12,6 +15,7 @@ use std::collections::BTreeMap;
 use std::process::Command;
 use std::time::Duration;
 
+use crate::bar;
 use crate::config;
 use crate::i18n::{tr, trn};
 use crate::provider::{AccountWarning, Run, run_command};
@@ -43,6 +47,12 @@ pub struct State {
     /// Sent notifications by key, with the event's start (to forget them once it's over).
     #[serde(default)]
     pub sent: BTreeMap<String, DateTime<Utc>>,
+    /// The bar's events (`bar.rs`), from the same read as `upcoming`.
+    #[serde(default)]
+    pub bar: Vec<bar::Kept>,
+    /// Accounts that did not answer that read.
+    #[serde(default)]
+    pub unanswered: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -204,12 +214,22 @@ pub fn run(calendars: &Calendars, leads: &[u32], now: DateTime<Utc>, force_refre
     let mut state = load_state();
     let mut report = Report::default();
     if force_refresh || state.fetched_at.is_none_or(|t| now - t >= REFRESH || t > now) {
-        let listing = calendars.events(&Range {
+        // One read serves both: the next day's timed events, to notify of, and the week from today, for the bar.
+        let soon = Range {
             start: now - chrono::Duration::minutes(1),
             end: now + LOOKAHEAD,
-        });
+        };
+        let listing = calendars.events(&bar::window(now).unwrap_or(soon));
         let failed: Vec<String> = listing.warnings.iter().map(|w| w.account.clone()).collect();
-        state.upcoming = merge_refresh(std::mem::take(&mut state.upcoming), upcoming(&listing.items), &failed);
+        let next_day: Vec<Event> = listing
+            .items
+            .iter()
+            .filter(|e| soon.overlaps(&e.start, &e.end))
+            .cloned()
+            .collect();
+        state.upcoming = merge_refresh(std::mem::take(&mut state.upcoming), upcoming(&next_day), &failed);
+        state.bar = bar::merge(std::mem::take(&mut state.bar), bar::kept(&listing.items), &failed);
+        state.unanswered = failed.len();
         // A refresh some account didn't answer isn't fresh: the next run asks again.
         state.fetched_at = failed.is_empty().then_some(now);
         report.refreshed = true;
@@ -236,6 +256,12 @@ pub fn run(calendars: &Calendars, leads: &[u32], now: DateTime<Utc>, force_refre
     state.upcoming.retain(|u| u.start > now - chrono::Duration::hours(1));
     state.sent.retain(|_, start| *start > now - chrono::Duration::hours(1));
     save_state(&state);
+    bar::write(
+        &state.bar,
+        calendars.accounts.len() + calendars.broken.len(),
+        state.unanswered,
+        now,
+    );
     report
 }
 

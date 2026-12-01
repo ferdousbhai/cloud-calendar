@@ -944,6 +944,65 @@ fn notifications_go_out_once() {
 }
 
 #[test]
+fn the_notifier_writes_the_bar_its_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new("bar", true);
+    let run = home.dir.join("run");
+    let run_dir = run.to_str().unwrap();
+    let bar = || -> Value { serde_json::from_str(&home.file("run/cloud-calendar/bar.json")).unwrap() };
+    // No account linked: said so, with nothing to show.
+    let (v, code) = home.json(&["notify"], &[("XDG_RUNTIME_DIR", run_dir)]);
+    assert_eq!(code, 0, "{v}");
+    let v = bar();
+    assert_eq!(
+        (v["accounts"].as_u64(), v["events"].as_array().map(Vec::len)),
+        (Some(0), Some(0))
+    );
+    // One account with an event in five minutes: its title and its times, and nothing else of it.
+    home.config("[accounts.hey]\n");
+    let env = [("FAKE_HEY_SOON", "1"), ("XDG_RUNTIME_DIR", run_dir)];
+    let (v, code) = home.json(&["notify", "--refresh"], &env);
+    assert_eq!(code, 0, "{v}");
+    let v = bar();
+    let now = chrono::Utc::now().timestamp();
+    assert_eq!((v["accounts"].as_u64(), v["failed"].as_u64()), (Some(1), Some(0)));
+    assert!((now - v["at"].as_i64().unwrap()).abs() < 60, "{v}");
+    let events = v["events"].as_array().unwrap();
+    assert_eq!(events.len(), 1, "{v}");
+    assert_eq!(events[0]["title"], "Dentist");
+    assert_eq!(events[0]["all_day"], false);
+    let (start, end) = (events[0]["start"].as_i64().unwrap(), events[0]["end"].as_i64().unwrap());
+    assert!((start - now - 300).abs() < 60 && end - start == 3600, "{v}");
+    assert!(
+        !v.to_string().contains("Main St"),
+        "the place is not the bar's to show: {v}"
+    );
+    // For the owner alone, and whole: written beside the file, then moved over it.
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&run.join("cloud-calendar/bar.json")), 0o600);
+    assert_eq!(mode(&run.join("cloud-calendar")), 0o700);
+    let left: Vec<_> = std::fs::read_dir(run.join("cloud-calendar"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["bar.json"]);
+    // The next minute's run says it again from the cache, and an account that stops answering keeps its events.
+    let (v, _) = home.json(&["notify"], &env);
+    assert_eq!(v["data"]["refreshed"], false);
+    assert_eq!(bar()["events"][0]["title"], "Dentist");
+    let (_, code) = home.json(
+        &["notify", "--refresh"],
+        &[("FAKE_HEY_MODE", "crash"), ("XDG_RUNTIME_DIR", run_dir)],
+    );
+    assert_eq!(code, 0);
+    let v = bar();
+    assert_eq!(
+        (v["failed"].as_u64(), v["events"][0]["title"].as_str()),
+        (Some(1), Some("Dentist"))
+    );
+}
+
+#[test]
 fn agenda_days_must_be_in_range() {
     let home = Home::new("days", true);
     for days in ["0", "367"] {
