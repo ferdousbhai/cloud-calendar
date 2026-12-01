@@ -30,6 +30,11 @@ done
 "$qmllint" -W 0 -I "$here/plugin" "$plugin/Widget.qml" "$plugin/Card.qml"
 jq -e '.id == "ferdousbhai.cloud-calendar" and .entryPoints.barWidget == "plugin/Widget.qml" and .kinds == ["bar-widget"]' \
   "$root/manifest.json" >/dev/null || { echo "plugin: manifest.json is not this widget's" >&2; exit 1; }
+# The plugin marketplace takes an id of at most 128 characters, a name, author and license of at most 120, a version of
+# at most 64 and a description of at most 500.
+jq -e '(.id | length) <= 128 and (.name | length) <= 120 and (.author | length) <= 120 and (.license | length) <= 120
+  and (.version | length) <= 64 and (.description | length) <= 500' \
+  "$root/manifest.json" >/dev/null || { echo "plugin: manifest.json: a field is longer than the plugin marketplace takes" >&2; exit 1; }
 # Every catalog is a flat object of strings, or for a string that counts, of the forms its language has; and English
 # has every word the widget and its card ask for, those asked for by a state's name too.
 for catalog in "$plugin"/i18n/*.json; do
