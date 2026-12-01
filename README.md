@@ -287,6 +287,8 @@ omarchy plugin update ferdousbhai.cloud-calendar                                
 omarchy plugin remove ferdousbhai.cloud-calendar                                # remove it
 ```
 
+After an update the bar may keep running the previous version: the Omarchy shell (up to at least 4.6.0rc2) re-creates an updated plugin from code it loaded earlier ([omacom/omarchy#21053](https://github.com/omacom/omarchy/issues/21053)). If it looks or behaves unchanged, run `omarchy restart shell` once; turning the plugin off and on is not enough.
+
 It needs the `cloud-calendar` package, installed as [Install](#install) says, version 0.4.0 or later, with its
 timer on (`systemctl --user enable --now cloud-calendar-notify.timer`). The widget asks no account anything and
 makes no network request: it only reads the file `cloud-calendar notify` writes with each of the timer's runs,
