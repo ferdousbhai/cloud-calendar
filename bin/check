@@ -1,5 +1,5 @@
 #!/bin/bash
-# Every check a change must pass, run on this machine. .githooks/pre-push runs it before a push, with --changed
+# Every check a change must pass, run on this machine (the bar widget's needs quickshell, qt6-declarative and jq). .githooks/pre-push runs it before a push, with --changed
 # (NO_CHECK=1 skips it); enable the hook once per clone with `git config core.hooksPath .githooks`.
 #
 # `bin/check --changed [BASE]` runs only the groups of checks that the files differing between BASE and the working
@@ -119,10 +119,23 @@ python3 packaging/repo/test_arch.py
 bash packaging/test-check-links.sh
 # bash -n reads one script (the rest would be its arguments), so one at a time.
 for script in bin/arch-run packaging/aur/cloud-calendar/PKGBUILD bin/build-package bin/release bin/verify-release \
-  .githooks/pre-push dev/preview.sh dev/qa.sh bin/check-changed bin/test-check-changed; do
+  .githooks/pre-push dev/preview.sh dev/qa.sh dev/plugin.sh bin/check-changed bin/test-check-changed; do
   bash -n "$script"
 done
 sh -n packaging/compat/cloud-calendar-gtk
+
+if selected plugin; then
+  # The bar widget (manifest.json, plugin/), linted and run with no display on made-up events. A machine without
+  # Quickshell has not checked it, so that fails here and in CI; CHECK_NO_PLUGIN=1 says so on purpose.
+  if [[ ${CHECK_NO_PLUGIN:-} == 1 ]]; then
+    echo "note: CHECK_NO_PLUGIN=1, so the bar widget is not checked" >&2
+  else
+    step "bar widget (dev/plugin.sh)"
+    dev/plugin.sh
+  fi
+else
+  skipped+=(plugin)
+fi
 
 if ((${#skipped[@]})); then
   # Not the full run's line: what was skipped has not passed.

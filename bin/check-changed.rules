@@ -8,8 +8,9 @@
 #
 #   rust  clippy and cargo test over the three crates, and the libraries the command line links
 #   qa    the window built with feature `qa` and driven through dev/qa, and the libraries that build links
+#   plugin  the bar widget, linted and run with no display on made-up events (dev/plugin.sh)
 
-groups: rust qa
+groups: rust qa plugin
 
 # The three crates, as one: the window is built on the library, and dev/qa.sh runs it on the stand-ins kept with the
 # command line's tests (crates/cloud-calendar/tests/fake-{gws,hey,notify}) and reads the library's google.rs.
@@ -18,6 +19,13 @@ crates/*                                  rust qa
 # The window QA's own: its scripts, and the stand-in Danish.
 dev/qa.sh                                 qa
 dev/qa/*                                  qa       # gtk's main.rs compiles da.json in, under feature `qa` alone
+
+# The bar widget for Omarchy's shell, its test and the stand-ins that runs it on. What writes the file the widget
+# reads is the library's bar.rs, which the crates' own tests hold to its shape.
+manifest.json                             plugin
+plugin/*                                  plugin
+dev/plugin.sh                             plugin
+dev/plugin/*                              plugin
 
 # Read by the crates from outside their folders.
 skills/*                                  rust     # the command line's main.rs compiles SKILL.md in
@@ -37,8 +45,8 @@ bin/test-check-changed                    everything
 # Checked by what always runs, or by nothing bin/check has: prose, pictures, dev/preview.sh (syntax alone), the
 # PKGBUILD, the installer and the release scripts (packaging/repo's tests; the package itself is built for a tag, by
 # packages.yml), the units the package installs, the shared support's record (bin/check-shared-support), and the
-# agent skills kept for working here (.agents/skills, with Claude Code's links to them in .claude/skills), which
-# nothing builds, ships or tests: the skill the command installs is skills/, above.
+# agent skills kept for working here (.agents/skills), which nothing builds, ships or tests: the skill the command
+# installs is skills/, above.
 README.md                                 nothing
 AGENTS.md                                 nothing
 CLAUDE.md                                 nothing
@@ -47,7 +55,6 @@ THIRD_PARTY_NOTICES.md                    nothing
 LICENSE                                   nothing
 docs/*                                    nothing
 .agents/*                                 nothing
-.claude/*                                 nothing
 .gitignore                                nothing
 .git-blame-ignore-revs                    nothing
 .github/FUNDING.yml                       nothing

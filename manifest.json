@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "ferdousbhai.cloud-calendar",
+  "name": "Cloud Calendar",
+  "version": "1.0.0",
+  "author": "Ferdous Bhai",
+  "license": "MIT",
+  "description": "Your next event in the bar, from Cloud Calendar's iCloud, Google and HEY calendars: its start time and title, or that it is on now. A click drops a card with today's agenda across every account, or the next day that has something on it, and a button that opens Cloud Calendar. It shows times and titles only, never notes, places or people, and asks no account anything itself: it reads the small file Cloud Calendar's own event check writes. Needs the cloud-calendar package.",
+  "kinds": ["bar-widget"],
+  "entryPoints": {"barWidget": "plugin/Widget.qml"},
+  "barWidget": {
+    "displayName": "Cloud Calendar",
+    "description": "Shows the next event today, or the one on now, and drops a card with the day's agenda.",
+    "category": "Time",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

@@ -23,6 +23,7 @@ own notification system. It is the calendar sibling of [cloud-mail](https://gith
 | `crates/cloud-calendar` | `cloud-calendar` CLI |
 | `crates/cloud-calendar-gtk` | The desktop app (GTK4), opened by `cloud-calendar open` |
 | `packaging/` | PKGBUILD (x86_64 and aarch64) and the notification timer's systemd user units |
+| `manifest.json`, `plugin/` | The [bar widget](#bar-widget) for Omarchy's shell, installed apart from the package with `omarchy plugin add` |
 
 ## Install
 
@@ -241,7 +242,7 @@ systemctl --user enable --now cloud-calendar-notify.timer
 
 Every minute the timer runs `cloud-calendar notify`, which sends a notification through
 `omarchy-notification-send` for each timed event starting within your lead time (10 minutes by
-default), once. All-day events aren't notified. The next 24 hours of events are cached for 10
+default), once. All-day events aren't notified. The coming week's events are cached for 10
 minutes, so an event added in the last few minutes may not notify until the cache refreshes. Choose
 the lead times in the config:
 
@@ -249,6 +250,43 @@ the lead times in the config:
 # ~/.config/cloud-calendar/config.toml
 notify_minutes = [10, 1]
 ```
+
+## Bar widget
+
+Your next event in Omarchy's bar: its start time and title ("14:30 Dentist"), "Now:" and the title while one is
+on, and a calendar alone when nothing is left today. The calendar is dimmed while no account is linked, or while
+nothing is checking for events. Times are written as your Omarchy language writes them, 12 or 24 hours.
+
+![The widget in the bar, and the card under it listing a day of made-up events](docs/bar-widget.png)
+
+A click drops a card from the bar, as Omarchy's own widgets do: today's events across every account, in order,
+each with its time (or "all day") and its title, up to eight and then how many more; with nothing today, the next
+day in the coming week that has something. Its one button opens Cloud Calendar. The widget shows times and titles
+only, never an event's notes, place or people, and it changes nothing.
+
+```sh
+omarchy plugin add https://github.com/ferdousbhai/cloud-calendar.git --enable   # add it to the bar
+omarchy plugin update ferdousbhai.cloud-calendar                                # update it
+omarchy plugin remove ferdousbhai.cloud-calendar                                # remove it
+```
+
+It needs the `cloud-calendar` package, installed as [Install](#install) says, in a version after 0.3.3, with its
+timer on (`systemctl --user enable --now cloud-calendar-notify.timer`). The widget asks no account anything and
+makes no network request: it only reads the file `cloud-calendar notify` writes with each of the timer's runs,
+`$XDG_RUNTIME_DIR/cloud-calendar/bar.json`, which only you can read:
+
+```json
+{"at":1796126400,"accounts":2,"failed":0,
+ "events":[{"title":"Dentist","start":1796135400,"end":1796139000,"all_day":false}]}
+```
+
+`at`, `start` and `end` are unix seconds; an all-day event runs from the local midnight of its first day to that of
+the day after its last. `accounts` is how many are linked and `failed` how many didn't answer the last read (their
+events stay as they were last read). `events` holds today and the six days after, in start order: at most 40,
+each title on one line of at most 80 characters. They come from the read the notifications already make every 10
+minutes, so an event added in the last few minutes may take that long to show. Between two writes the widget moves
+from one event to the next by itself, with one timer that runs only while an event is on or still to come today;
+a file more than five minutes old reads as "not checking". Fields are only ever added to the file.
 
 ## Configuration
 

@@ -30,6 +30,16 @@ event notifications through `omarchy-notification-send`. Calendar sibling of clo
 - Notification text (`notify.rs`) is translated by the library's own small reader of the same catalogs
   (`cloud-calendar-api/src/i18n.rs`, `src/i18n/en.json`), since the CLI links no GTK; the app's tests run omui's
   catalog check over it.
+- `manifest.json`, `plugin/` — the bar widget for Omarchy's shell (Quickshell QML; id `ferdousbhai.cloud-calendar`, a
+  permanent name), installed apart from the package by `omarchy plugin add <this repository>`: `Widget.qml` is the
+  bar's label and all its reckoning, `Card.qml` the card a click drops, `i18n/en.json` its words. It only reads
+  `$XDG_RUNTIME_DIR/cloud-calendar/bar.json`, which `notify::run` writes every minute through
+  `cloud-calendar-api/src/bar.rs` (whose header has the file's shape: fields are only ever added, since the widget
+  and the package update apart). `dev/plugin.sh` (in bin/check, group `plugin`) lints it and runs it with no
+  display on made-up events, on the stand-ins in `dev/plugin/` and then on the installed Omarchy shell's own
+  components. `omarchy plugin add` refuses a repository with a symbolic link anywhere in it, so none is tracked
+  here (CLAUDE.md is a one-line file that includes AGENTS.md), which that script holds to. The package ships none
+  of it.
 - `packaging/aur/cloud-calendar/PKGBUILD` — the package (the CLI, the window under `/usr/lib/cloud-calendar/`,
   systemd user units, and `packaging/compat/cloud-calendar-gtk`, the old command kept for bindings and older
   notifications).
@@ -43,9 +53,11 @@ event notifications through `omarchy-notification-send`. Calendar sibling of clo
 ## Commands
 
 ```sh
-bin/check                        # rustfmt, clippy -D warnings, tests, app QA, installer tests; CI (check.yml) runs it
+bin/check                        # rustfmt, clippy -D warnings, tests, app QA, the bar widget, installer tests; CI (check.yml) runs it
 bin/check --changed              # only what the change can affect; .githooks/pre-push runs it so, against what the remote has
 CHECK_NO_GTK=1 bin/check         # without gtk4: the CLI and the library alone (otherwise missing gtk4 fails it)
+CHECK_NO_PLUGIN=1 bin/check      # without quickshell, qt6-declarative and jq: the bar widget unchecked
+dev/plugin.sh                    # the bar widget alone, in seconds (in bin/check)
 git config core.hooksPath .githooks   # once per clone (NO_CHECK=1 skips the hook)
 cargo build --release            # target/release/cloud-calendar and cloud-calendar-gtk (what `cloud-calendar open` runs)
 dev/preview.sh week /tmp/week.png  # the app on the fakes in a nested Hyprland, as a screenshot
@@ -67,7 +79,7 @@ picture is `docs/screenshot.png`, taken by `dev/qa/accounts.jsonl`. `dev/qa/lang
 `language` command into `dev/qa/da.json` (a few Danish strings only QA builds carry, registered by `main.rs`) and opens the shortcut overlay. Shots of the main window go to `CLOUD_CALENDAR_QA_SHOTS`; the editor and
 Accounts are windows of their own, which `shot` does not take, so their pictures are preview.sh's.
 
-`bin/check --changed [BASE]` runs only the groups of checks (`rust`: clippy and the tests; `qa`: the window QA) that
+`bin/check --changed [BASE]` runs only the groups of checks (`rust`: clippy and the tests; `qa`: the window QA; `plugin`: the bar widget) that
 the files differing between BASE and the working tree can affect, and says first which and why (`--list`: says it
 and runs nothing; BASE defaults to where HEAD left origin's main). The rules are the table in
 `bin/check-changed.rules`, one line a path pattern, with the links folders do not show (SKILL.md is compiled into the

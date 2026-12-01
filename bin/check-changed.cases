@@ -30,6 +30,16 @@ dev/qa/week.jsonl                                       => qa
 dev/qa/da.json                                          => qa
 dev/qa/accounts.jsonl dev/qa/editor.jsonl               => qa
 
+# The bar widget, its test and the stand-ins.
+manifest.json                                           => plugin
+plugin/Widget.qml                                       => plugin
+plugin/i18n/en.json                                     => plugin
+dev/plugin.sh                                           => plugin
+dev/plugin/qs/Ui/Button.qml dev/plugin/shell.qml        => plugin
+# What writes the widget's file is the library's.
+crates/cloud-calendar-api/src/bar.rs                    => rust qa
+plugin/Card.qml crates/cloud-calendar-api/src/bar.rs    => rust qa plugin
+
 # Read by the crates from outside their folders.
 skills/cloud-calendar/SKILL.md                          => rust
 packaging/compat/cloud-calendar-gtk                     => rust
@@ -59,8 +69,7 @@ LICENSE                                                 => nothing
 docs/screenshot.png                                     => nothing
 .agents/skills/faster-ci/SKILL.md                       => nothing
 .agents/skills/faster-ci/scripts/ci-times               => nothing
-.claude/skills/faster-ci                                => nothing
-.agents/skills/faster-ci/SKILL.md .claude/skills/faster-ci dev/qa/week.jsonl => qa
+.agents/skills/faster-ci/SKILL.md docs/bar-widget.png dev/qa/week.jsonl => qa
 .gitignore                                              => nothing
 .git-blame-ignore-revs                                  => nothing
 .github/FUNDING.yml                                     => nothing
