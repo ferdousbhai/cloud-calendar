@@ -136,12 +136,19 @@ class ReleaseTests(unittest.TestCase):
             (root / 'bin/release').write_text((ROOT / 'bin/release').read_text())
             (root / 'Cargo.toml').write_text('version = "0.4.2"\n')
             (root / 'packaging/repo/install.sh').write_text('installer fixture\n')
+            # The install commands of the README and the skill name the release whose install.sh they check.
+            pin = '0.4.1' if failure == 'pin' else '0.4.2'
+            (root / 'skills/cloud-calendar').mkdir(parents=True)
+            for page in ('README.md', 'skills/cloud-calendar/SKILL.md'):
+                (root / page).write_text(f'curl -fsSLO https://github.com/ferdousbhai/cloud-calendar/releases/download/v{pin}/install.sh\n')
+                pin = '0.4.2'
             for args in (['init', '-q'], ['add', '.'], ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'fixture'], ['tag', 'v0.4.2']):
                 subprocess.run(['git', *args], cwd=root, check=True)
             commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
             binary = root / 'mocks'
             binary.mkdir()
             log = root / 'calls'
+            log.touch()
             executable(binary / 'gh', '''
 echo "gh $*" >> "$CALL_LOG"
 case "$1 $2" in
@@ -200,6 +207,9 @@ done
                 self.assertNotIn('gh release upload', calls)
                 if failure in ('source', 'architecture', 'ci', 'unchecked', 'check', 'branch'):
                     self.assertNotIn('--detach-sign', calls)
+                if failure == 'pin':
+                    self.assertIn('install from v0.4.1', result.stderr)
+                    self.assertEqual(calls, '')
                 if failure in ('unchecked', 'check', 'branch'):
                     self.assertNotIn('gh run download', calls)
             else:
@@ -221,6 +231,8 @@ done
     def test_full_check_failure(self): self.run_release('check')
     def test_a_branch_check_is_not_the_tags(self): self.run_release('branch')
     def test_signing_failure(self): self.run_release('signing')
+    # The README naming another release's installer than the skill and this release do.
+    def test_install_command_of_another_release_is_refused(self): self.run_release('pin')
 
 
 class CompatibilityLauncherTests(unittest.TestCase):

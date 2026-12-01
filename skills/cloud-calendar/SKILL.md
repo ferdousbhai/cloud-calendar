@@ -13,10 +13,13 @@ product rather than calling Google Calendar or Apple's service directly.
 
 Check `command -v cloud-calendar`. If missing and needed for the requested task,
 explain that the official Omarchy/Arch installer adds a signed package repository
-and installs the CLI/app, then install within that scope:
+and installs the CLI/app, then install within that scope. The second line runs
+the installer only if its SHA-256 is the one written here; if the check fails,
+stop and say so:
 
 ```bash
-curl -fsSL https://github.com/ferdousbhai/cloud-calendar/releases/latest/download/install.sh | sudo bash
+curl -fsSLO https://github.com/ferdousbhai/cloud-calendar/releases/download/v0.3.3/install.sh
+echo "841711102bac05ac28100557231c406206e5a42c0869effc262017fb652965d0  install.sh" | sha256sum -c && sudo bash install.sh
 ```
 
 If sudo needs a password, have the owner run it in their terminal. Never collect

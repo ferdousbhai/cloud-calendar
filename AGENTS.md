@@ -106,7 +106,10 @@ is named in the last line and in the run's summary, and has not passed.
   need both start and end); keep the CLI/editor warnings (`edit_side_effects`) in sync with them.
 - The app's binary holds omui's Strata-derived code and Lucide icons: a change of the omui `rev`
   keeps `THIRD_PARTY_NOTICES.md` (installed by the PKGBUILD) true.
-- Release: bump `version` in the root `Cargo.toml` and `pkgver` in the PKGBUILD together, tag
+- Release: bump `version` in the root `Cargo.toml` and `pkgver` in the PKGBUILD together; if
+  `packaging/repo/install.sh` changed since the last release, point the install commands in `README.md` and
+  `skills/cloud-calendar/SKILL.md` at this version and the file's new SHA-256 (`packaging/repo/test.sh` says which
+  pages; `bin/release` refuses a release whose pages name an install.sh that is not its own); tag
   `vX.Y.Z`, draft the GitHub release, then `bin/release X.Y.Z` (signing key lives only in the
   maintainer's keyring, never CI; it waits for the tag's own Check run, which is always the full check, and refuses
   without it). Do not run release scripts unless asked.

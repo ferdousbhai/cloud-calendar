@@ -26,11 +26,7 @@ own notification system. It is the calendar sibling of [cloud-mail](https://gith
 
 ## Install
 
-Coming from a Mac? One command installs this together with the other iCloud apps (Mail, Calendar, Contacts, Reminders, Notes, Photos and Find My) and signs you in to iCloud once for all of them ([what it does](https://ferdousbhai.com/icloud)):
-
-```sh
-curl -fsSL https://ferdousbhai.com/icloud/install.sh | sudo bash
-```
+Coming from a Mac? <https://ferdousbhai.com/icloud> installs this together with the other iCloud apps (Mail, Calendar, Contacts, Reminders, Notes, Photos and Find My) and signs you in to iCloud once for all of them.
 
 To install only this app:
 
@@ -38,11 +34,14 @@ On Omarchy or Arch Linux (x86_64 and aarch64), from the signed package repositor
 is published:
 
 ```sh
-curl -fsSL https://github.com/ferdousbhai/cloud-calendar/releases/latest/download/install.sh | sudo bash
+curl -fsSLO https://github.com/ferdousbhai/cloud-calendar/releases/download/v0.3.3/install.sh
+echo "841711102bac05ac28100557231c406206e5a42c0869effc262017fb652965d0  install.sh" | sha256sum -c && sudo bash install.sh
 systemctl --user enable --now cloud-calendar-notify.timer   # event notifications
 ```
 
-The installer trusts the package-signing key (pinned by fingerprint, the same key cloud-mail,
+The second line runs the installer only if it is the file this page was written for (its SHA-256),
+so nothing unchecked runs as root. The installer trusts the package-signing key (pinned by
+fingerprint, the same key cloud-mail,
 icloud-for-omarchy, ghost and omacloud use), adds the `[cloud-calendar]` repository (`[cloud-calendar-aarch64]` on ARM)
 and installs the package; updates then arrive with `omarchy update`. Before the first release,
 `cargo build --release` in a checkout builds `target/release/cloud-calendar` and the window it opens,
