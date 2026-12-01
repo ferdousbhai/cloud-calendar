@@ -54,6 +54,7 @@ SHARED_SUPPORT.md                         nothing
 THIRD_PARTY_NOTICES.md                    nothing
 LICENSE                                   nothing
 docs/*                                    nothing
+preview.png                               nothing  # the bar widget's picture, for the README and the plugin marketplace
 .agents/*                                 nothing
 .gitignore                                nothing
 .git-blame-ignore-revs                    nothing
