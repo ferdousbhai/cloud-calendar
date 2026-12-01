@@ -175,7 +175,7 @@ folder_made() {
   sleep 0.5
 }
 open='Open Cloud Calendar'
-timer_off="Cloud Calendar's event check isn't running. It writes what the bar shows, from the version after 0.3.3. Turn it on in a terminal: systemctl --user enable --now cloud-calendar-notify.timer"
+timer_off="Cloud Calendar's event check isn't running. It writes what the bar shows, from version 0.4.0 on. Turn it on in a terminal: systemctl --user enable --now cloud-calendar-notify.timer"
 
 # Nothing is installed and nothing is written: a dim calendar, and a card that says what to install, with nothing
 # to open.

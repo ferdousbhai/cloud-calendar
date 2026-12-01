@@ -25,7 +25,7 @@
   "card.more": "and %1 more",
   "card.week": "Nothing in the next 7 days.",
   "card.absent": "Install the cloud-calendar package to see your day here.",
-  "card.stopped": "Cloud Calendar's event check isn't running. It writes what the bar shows, from the version after 0.3.3. Turn it on in a terminal: systemctl --user enable --now cloud-calendar-notify.timer",
+  "card.stopped": "Cloud Calendar's event check isn't running. It writes what the bar shows, from version 0.4.0 on. Turn it on in a terminal: systemctl --user enable --now cloud-calendar-notify.timer",
   "card.unlinked": "Link iCloud, Google or HEY in Cloud Calendar.",
   "card.open": "Open Cloud Calendar"
 }

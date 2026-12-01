@@ -270,7 +270,7 @@ omarchy plugin update ferdousbhai.cloud-calendar                                
 omarchy plugin remove ferdousbhai.cloud-calendar                                # remove it
 ```
 
-It needs the `cloud-calendar` package, installed as [Install](#install) says, in a version after 0.3.3, with its
+It needs the `cloud-calendar` package, installed as [Install](#install) says, version 0.4.0 or later, with its
 timer on (`systemctl --user enable --now cloud-calendar-notify.timer`). The widget asks no account anything and
 makes no network request: it only reads the file `cloud-calendar notify` writes with each of the timer's runs,
 `$XDG_RUNTIME_DIR/cloud-calendar/bar.json`, which only you can read:
