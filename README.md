@@ -251,6 +251,21 @@ the lead times in the config:
 notify_minutes = [10, 1]
 ```
 
+### For a program: `cloud-calendar watch`
+
+`cloud-calendar watch` stays running and prints one JSON object a line for each timed event as it
+reaches a lead time of `notify_minutes`: the moment a notification would be shown, for a program
+that reads a pipe (an agent that wants to know what is coming up). It shows no notification, needs
+no timer, and leaves the notifier's cache alone.
+
+```json
+{"source":"calendar","id":"hey:900|1760018400|10","at":1760017800000,"from":"Work","title":"Dentist","text":"Dentist · in 10 min · 14:00–15:00 · Main St · Work","event":"hey:900","start":"2026-10-09T14:00:00Z","end":"2026-10-09T15:00:00Z","location":"Main St","minutes_before":10}
+```
+
+`at` is when the lead was reached, in Unix milliseconds. `--since <unix ms>` also prints the leads
+reached since then for events that have not started (a day back at most), so a reader that was
+away misses nothing still ahead. `--interval <seconds>` sets how often it looks (60 by default).
+
 ## Bar widget
 
 Your next event in Omarchy's bar: its start time and title ("14:30 Dentist"), "Now:" and the title while one is

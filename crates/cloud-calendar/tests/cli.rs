@@ -902,6 +902,52 @@ fn accounts_merge_into_one_agenda() {
 }
 
 #[test]
+fn watch_prints_a_line_as_an_event_reaches_its_lead_and_shows_no_notification() {
+    let home = Home::new("watch", true);
+    home.config("notify_minutes = [10]\n\n[accounts.hey]\n");
+    let soon = [("FAKE_HEY_SOON", "1")];
+    // The event starts in five minutes, so its ten-minute lead was reached five minutes ago: a reader
+    // that starts now is told nothing, one that was away for an hour is told of it.
+    let now = home.run(&["watch", "--max-polls", "1"], "", &soon);
+    assert!(now.status.success() && now.stdout.is_empty(), "{now:?}");
+    let hour_ago = (chrono::Utc::now() - chrono::Duration::hours(1))
+        .timestamp_millis()
+        .to_string();
+    let out = home.run(&["watch", "--since", &hour_ago, "--max-polls", "1"], "", &soon);
+    assert!(out.status.success(), "{out:?}");
+    let printed = String::from_utf8(out.stdout).unwrap();
+    // One JSON object a line, and nothing else: no envelope.
+    assert_eq!(printed.lines().count(), 1, "{printed}");
+    let line: Value = serde_json::from_str(printed.trim_end()).unwrap();
+    assert_eq!(
+        (
+            &line["source"],
+            &line["title"],
+            &line["minutes_before"],
+            &line["location"]
+        ),
+        (&json!("calendar"), &json!("Dentist"), &json!(10), &json!("Main St"))
+    );
+    assert!(line["id"].as_str().unwrap().starts_with("hey:") && line["id"].as_str().unwrap().ends_with("|10"));
+    assert!(line["at"].as_i64().unwrap() > hour_ago.parse::<i64>().unwrap());
+    let text = line["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("Dentist · in 5 min · ") && text.contains("Main St"),
+        "{text}"
+    );
+    assert!(!line["from"].as_str().unwrap().is_empty());
+    // It says so to a pipe, never to the desktop, and leaves the notifier's cache alone.
+    assert!(home.file("notify.log").is_empty());
+    assert!(!home.dir.join("state/cloud-calendar/notify.json").exists());
+    // What it is given is checked, and a failure is the usual one.
+    let (v, code) = home.json(&["watch", "--interval", "0"], &soon);
+    assert_eq!((code, v["error"]["code"].as_str()), (1, Some("bad_request")), "{v}");
+    let empty = Home::new("watch-none", true);
+    let (v, code) = empty.json(&["watch", "--max-polls", "1"], &[]);
+    assert_eq!((code, v["error"]["code"].as_str()), (1, Some("not_configured")), "{v}");
+}
+
+#[test]
 fn notifications_go_out_once() {
     let home = Home::new("notify", true);
     home.config("notify_minutes = [10]\n\n[accounts.hey]\n");

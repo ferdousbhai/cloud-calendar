@@ -16,6 +16,7 @@ pub mod provider;
 pub mod time;
 pub mod types;
 pub mod unified;
+pub mod watch;
 
 pub use config::Config;
 pub use error::{Error, ErrorKind, Result};

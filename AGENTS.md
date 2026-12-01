@@ -10,7 +10,8 @@ event notifications through `omarchy-notification-send`. Calendar sibling of clo
   the shared `icloud-session` client), `google.rs` (shells out to `gws`; holds the OAuth client
   ID/secret) and `hey.rs` (shells out to `hey`); `unified.rs` merges accounts, so one failing
   account becomes a warning, not an error; `accounts.rs` links/removes accounts; `notify.rs` is
-  the notification cache and sender; `config.rs` reads `~/.config/cloud-calendar/config.toml`;
+  the notification cache and sender; `watch.rs` is `cloud-calendar watch`, the same leads as JSON lines for a
+  program, with a cache of its own; `config.rs` reads `~/.config/cloud-calendar/config.toml`;
   `time.rs` parses dates (`tomorrow 15:00`, `+N`, RFC 3339); `error.rs` gives each error kind its
   stable `code`.
 - `crates/cloud-calendar` — `cloud-calendar` CLI (clap, `src/cli.rs`; output modes in

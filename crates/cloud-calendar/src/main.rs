@@ -126,6 +126,21 @@ fn main() {
         print!("{}", SKILL.body);
         return;
     }
+    // A stream, not an answer: lines as they happen, and no envelope after them.
+    if let Command::Watch {
+        since,
+        interval,
+        max_polls,
+    } = command
+    {
+        if let Err(e) = watch(since, interval, max_polls) {
+            fail(
+                mode != Mode::Human,
+                json!({ "code": e.kind.code(), "message": e.message }),
+            );
+        }
+        return;
+    }
     match run(command) {
         Ok(out) => {
             let mut stdout = std::io::stdout().lock();
@@ -156,6 +171,37 @@ fn main() {
             json!({ "code": e.kind.code(), "message": e.message }),
         ),
     }
+}
+
+/// `watch`: follow the calendars and print each line, flushed, until the reader is gone.
+fn watch(since: Option<i64>, interval: u64, max_polls: Option<u64>) -> api::Result<()> {
+    if !(1..=3600).contains(&interval) {
+        return Err(Error::bad_request(format!(
+            "--interval must be 1 to 3600 seconds, not {interval}"
+        )));
+    }
+    let since = match since {
+        None => None,
+        Some(ms) => Some(
+            chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ms)
+                .ok_or_else(|| Error::bad_request(format!("--since must be a time in Unix milliseconds, not {ms}")))?,
+        ),
+    };
+    let (config, calendars) = load()?;
+    need_accounts(&calendars)?;
+    api::watch::follow(
+        &calendars,
+        &config.notify_minutes(),
+        since,
+        std::time::Duration::from_secs(interval),
+        max_polls,
+        |line| {
+            let mut stdout = std::io::stdout().lock();
+            let said = serde_json::to_string(line).unwrap_or_default();
+            writeln!(stdout, "{said}").and_then(|()| stdout.flush()).is_ok()
+        },
+    );
+    Ok(())
 }
 
 fn today() -> chrono::NaiveDate {
@@ -229,6 +275,7 @@ fn run(command: Command) -> api::Result<Out> {
             out.warnings = report.warnings;
             Ok(out)
         }
+        Command::Watch { .. } => unreachable!("watch streams from main"),
     }
 }
 

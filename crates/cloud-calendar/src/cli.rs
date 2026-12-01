@@ -71,6 +71,21 @@ pub enum Command {
         #[arg(long)]
         refresh: bool,
     },
+    /// Print one JSON object a line as each event reaches a lead time of notify_minutes, until stopped
+    #[command(
+        long_about = "Stays running and prints one JSON object a line (JSONL, no envelope) for each timed event as it reaches a lead time of notify_minutes: the moment `notify` would show a notification, for a program that reads a pipe. Fields: source (\"calendar\"), id, at (Unix ms, when the lead was reached), from (the calendar), title, text, event, start, end, location, minutes_before. It shows no notification and needs no timer. All-day events are not printed, and neither is an event that has started."
+    )]
+    Watch {
+        /// Also print leads reached since this time, in Unix milliseconds, for events that have not started (a day back at most)
+        #[arg(long, value_name = "UNIX_MS")]
+        since: Option<i64>,
+        /// Seconds between looks
+        #[arg(long, default_value_t = 60, value_name = "SECONDS")]
+        interval: u64,
+        /// Stop after this many looks (for scripts and tests)
+        #[arg(long, value_name = "N")]
+        max_polls: Option<u64>,
+    },
 }
 
 #[derive(Subcommand, Debug)]
