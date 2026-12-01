@@ -15,7 +15,7 @@ def executable(path, content):
 
 
 class InstallerTests(unittest.TestCase):
-    def run_installer(self, arch):
+    def run_installer(self, arch, omarchy=True, skill_refused=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             binary = root / 'bin'
@@ -35,8 +35,10 @@ class InstallerTests(unittest.TestCase):
             executable(binary / 'curl', 'while [[ $1 != -o ]]; do shift; done; echo public-key > "$2"\n')
             executable(binary / 'gpg', "printf 'pub:u:4096:1:A89CA1A6A1E74251:1:::u:::scESC:\\nfpr:::::::::52130299581DAD685226900CA89CA1A6A1E74251:\\n'\n")
             executable(binary / 'getent', f"echo 'root:x:0:0::{home}:/bin/bash'\n")
-            for command in ('pacman-key', 'pacman', 'omarchy-pkg-add'):
-                executable(binary / command, 'echo "$0 $*" >> "$CALL_LOG"\n')
+            for command in ('pacman-key', 'pacman') + (('omarchy-pkg-add',) if omarchy else ()):
+                executable(binary / command, 'echo "$(basename "$0") $*" >> "$CALL_LOG"\n')
+            # The command itself, asked for its skill; it may refuse (a skill of that name it did not install).
+            executable(binary / 'cloud-calendar', 'echo "cloud-calendar $* HOME=$HOME" >> "$CALL_LOG"\n' + ('exit 1\n' if skill_refused else ''))
             source = (ROOT / 'packaging/repo/install.sh').read_text().replace('/etc/', f'{etc}/')
             # Existing include must use the same fixture path as the transformed installer.
             (etc / 'pacman.conf').write_text(f'Include = {etc}/pacman.d/cloud-calendar.conf\n[other]\n')
@@ -44,6 +46,15 @@ class InstallerTests(unittest.TestCase):
             script.write_text(source)
             log = root / 'calls'
             env = dict(os.environ, PATH=f'{binary}:{os.environ["PATH"]}', CALL_LOG=str(log), USER='root', SUDO_USER='root')
+            if not omarchy:
+                # Plain Arch: no omarchy-pkg-add anywhere on the path, though this machine may have one.
+                system = root / 'system'
+                system.mkdir()
+                for folder in os.environ['PATH'].split(':'):
+                    for tool in (Path(folder).iterdir() if Path(folder).is_dir() else ()):
+                        if tool.name != 'omarchy-pkg-add' and os.access(tool, os.X_OK) and not os.path.lexists(system / tool.name):
+                            (system / tool.name).symlink_to(tool)
+                env['PATH'] = f'{binary}:{system}'
             result = subprocess.run(['bash', str(script)], env=env, capture_output=True, text=True)
             if arch not in ('x86_64', 'aarch64'):
                 self.assertNotEqual(result.returncode, 0)
@@ -53,7 +64,24 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             repo = 'cloud-calendar-aarch64' if arch == 'aarch64' else 'cloud-calendar'
             self.assertIn(f'[{repo}]', (etc / f'pacman.d/{repo}.conf').read_text())
-            self.assertIn('cloud-calendar', log.read_text())
+            calls = log.read_text()
+            if omarchy:
+                self.assertIn('omarchy-pkg-add cloud-calendar\n', calls)
+                # A Cloud Calendar that was already installed is brought up to date, after a missing one is added.
+                self.assertIn('pacman -S --needed --noconfirm cloud-calendar\n', calls)
+                self.assertLess(calls.index('omarchy-pkg-add'), calls.index('pacman -S --needed'))
+            else:
+                self.assertIn('pacman -Syu --needed --noconfirm cloud-calendar\n', calls)
+                self.assertNotIn('pacman -S --needed', calls)
+            # The agent skill is installed for the desktop user, in their home, once the package is in.
+            self.assertIn(f'cloud-calendar skill install HOME={home}\n', calls)
+            self.assertLess(calls.index('--needed --noconfirm'), calls.index('skill install'))
+            self.assertEqual('Coding agents have the cloud-calendar skill (take it out with: cloud-calendar skill remove)\n' in result.stdout,
+                             not skill_refused)
+            self.assertEqual('The agent skill was not installed. To see why: cloud-calendar skill install\n' in result.stdout,
+                             skill_refused)
+            # No page or hint pipes a download into a shell, the installer's own words included.
+            self.assertNotRegex(result.stdout, r'\|\s*(sudo\s+)?(ba|z)?sh\b')
             self.assertTrue((hook / repo).exists())
             if arch == 'aarch64':
                 self.assertFalse((hook / 'cloud-calendar').exists())
@@ -63,6 +91,15 @@ class InstallerTests(unittest.TestCase):
     def test_x86(self): self.run_installer('x86_64')
     def test_arm_migration(self): self.run_installer('aarch64')
     def test_unsupported(self): self.run_installer('riscv64')
+    def test_plain_arch_upgrades_and_installs_in_one_transaction(self): self.run_installer('x86_64', omarchy=False)
+
+    def test_a_skill_the_command_will_not_replace_is_said_and_stops_nothing(self):
+        self.run_installer('x86_64', skill_refused=True)
+        self.run_installer('aarch64', skill_refused=True)
+
+    def test_the_installer_never_shows_a_download_piped_into_a_shell(self):
+        source = (ROOT / 'packaging/repo/install.sh').read_text()
+        self.assertNotRegex(source, r'(curl|wget)[^\n]*\|\s*(sudo\s+)?(ba|z)?sh\b')
 
 
 class VerificationTests(unittest.TestCase):

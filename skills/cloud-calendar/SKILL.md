@@ -18,8 +18,8 @@ the installer only if its SHA-256 is the one written here; if the check fails,
 stop and say so:
 
 ```bash
-curl -fsSLO https://github.com/ferdousbhai/cloud-calendar/releases/download/v0.3.3/install.sh
-echo "841711102bac05ac28100557231c406206e5a42c0869effc262017fb652965d0  install.sh" | sha256sum -c && sudo bash install.sh
+curl -fsSLO https://github.com/ferdousbhai/cloud-calendar/releases/download/v0.4.1/install.sh
+echo "43bb2bff4b90c9864dd82669c071956b02221846888b4e93c23a2d0527151a01  install.sh" | sha256sum -c && sudo bash install.sh
 ```
 
 If sudo needs a password, have the owner run it in their terminal. Never collect

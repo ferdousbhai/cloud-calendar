@@ -35,8 +35,8 @@ On Omarchy or Arch Linux (x86_64 and aarch64), from the signed package repositor
 is published:
 
 ```sh
-curl -fsSLO https://github.com/ferdousbhai/cloud-calendar/releases/download/v0.3.3/install.sh
-echo "841711102bac05ac28100557231c406206e5a42c0869effc262017fb652965d0  install.sh" | sha256sum -c && sudo bash install.sh
+curl -fsSLO https://github.com/ferdousbhai/cloud-calendar/releases/download/v0.4.1/install.sh
+echo "43bb2bff4b90c9864dd82669c071956b02221846888b4e93c23a2d0527151a01  install.sh" | sha256sum -c && sudo bash install.sh
 systemctl --user enable --now cloud-calendar-notify.timer   # event notifications
 ```
 
@@ -44,7 +44,9 @@ The second line runs the installer only if it is the file this page was written 
 so nothing unchecked runs as root. The installer trusts the package-signing key (pinned by
 fingerprint, the same key cloud-mail,
 icloud-for-omarchy, ghost and omacloud use), adds the `[cloud-calendar]` repository (`[cloud-calendar-aarch64]` on ARM)
-and installs the package; updates then arrive with `omarchy update`. Before the first release,
+and installs the package, bringing one that is already installed up to the repository's version; it also installs
+the [agent skill](#for-agents) for your coding agents (`cloud-calendar skill remove` takes it out). Updates then
+arrive with `omarchy update`. Before the first release,
 `cargo build --release` in a checkout builds `target/release/cloud-calendar` and the window it opens,
 `target/release/cloud-calendar-gtk`. iCloud calendars need icloud-session (from
 icloud-for-omarchy) installed; adding iCloud without it says so.
@@ -272,7 +274,7 @@ Your next event in Omarchy's bar: its start time and title ("14:30 Dentist"), "N
 on, and a calendar alone when nothing is left today. The calendar is dimmed while no account is linked, or while
 nothing is checking for events. Times are written as your Omarchy language writes them, 12 or 24 hours.
 
-![The widget in the bar, and the card under it listing a day of made-up events](docs/bar-widget.png)
+![The widget in the bar, and the card under it listing a day of made-up events](preview.png)
 
 A click drops a card from the bar, as Omarchy's own widgets do: today's events across every account, in order,
 each with its time (or "all day") and its title, up to eight and then how many more; with nothing today, the next

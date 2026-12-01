@@ -2,12 +2,18 @@
 # Install Cloud Calendar (the cloud-calendar command and its window, `cloud-calendar open`)
 # from its signed package repository, and keep it updating with the system:
 #
-#   curl -fsSL https://github.com/ferdousbhai/cloud-calendar/releases/latest/download/install.sh | sudo bash
+#   sudo bash install.sh
+#
+# The README gives the two lines that download a release's copy of this file
+# and run it only if its SHA-256 is the one written there.
 #
 # Every step is idempotent, so re-running is safe. It trusts the
 # package-signing key (checked against the fingerprint pinned below), adds the
 # [cloud-calendar] repository, installs an Omarchy hook that restores it after
 # `omarchy refresh pacman` rewrites /etc/pacman.conf, and installs the package.
+# It installs the agent skill for the desktop user (`cloud-calendar skill
+# remove` takes it out), and brings a Cloud Calendar that was already
+# installed up to the repository's version.
 set -euo pipefail
 
 REPO=cloud-calendar
@@ -130,16 +136,34 @@ echo "Adding the [$REPO] repository"
 add_signed_repo "$REPO" "$RELEASES" "$SIGNING_KEY_FINGERPRINT"
 
 echo "Installing ${PACKAGES[*]}"
+sudo=''
+(( EUID == 0 )) || sudo=sudo
 if command -v omarchy-pkg-add >/dev/null; then
   # Omarchy refuses direct `pacman -Syu` (system upgrades go through `omarchy update`), so install
   # the way Omarchy installs its own apps; the next `omarchy update` brings everything current.
   omarchy-pkg-add "${PACKAGES[@]}"
+  # omarchy-pkg-add only adds what is missing. A package that was already
+  # installed is brought to this repository's version (nothing is done
+  # where it is current).
+  $sudo pacman -S --needed --noconfirm "${PACKAGES[@]}"
 else
   # Upgrade and install in one transaction: add_signed_repo has just synced every database, and
   # installing from those without upgrading is a partial upgrade.
-  sudo=''
-  (( EUID == 0 )) || sudo=sudo
   $sudo pacman -Syu --needed --noconfirm "${PACKAGES[@]}"
+fi
+
+# The agent skill, for the desktop user and as them: coding agents then know
+# how to read and change the calendars. A skill of that name the command did
+# not install is left alone, and said below.
+user="${SUDO_USER:-${USER:-$(id -un)}}"
+home="$(getent passwd "$user" | cut -d: -f6)" || home=''
+as_user=()
+if (( EUID == 0 )) && [[ -n $home && $(id -u "$user") != 0 ]]; then
+  as_user=(runuser -u "$user" --)
+fi
+skill=no
+if [[ -n $home ]] && "${as_user[@]}" env HOME="$home" PATH="$PATH:/usr/bin" cloud-calendar skill install >/dev/null 2>&1; then
+  skill=yes
 fi
 
 cat <<EOT
@@ -147,5 +171,10 @@ cat <<EOT
 Done. Launch "Cloud Calendar" from the app launcher (Super + Space), or run: cloud-calendar
 Link calendars with: cloud-calendar account add icloud|google|hey
 Event notifications: systemctl --user enable --now cloud-calendar-notify.timer
-Updates arrive with the rest of the system: omarchy update (or pacman -Syu elsewhere)
 EOT
+if [[ $skill == yes ]]; then
+  echo 'Coding agents have the cloud-calendar skill (take it out with: cloud-calendar skill remove)'
+else
+  echo 'The agent skill was not installed. To see why: cloud-calendar skill install'
+fi
+echo 'Updates arrive with the rest of the system: omarchy update (or pacman -Syu elsewhere)'

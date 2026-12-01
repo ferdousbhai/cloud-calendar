@@ -40,12 +40,14 @@ event notifications through `omarchy-notification-send`. Calendar sibling of clo
   display on made-up events, on the stand-ins in `dev/plugin/` and then on the installed Omarchy shell's own
   components. `omarchy plugin add` refuses a repository with a symbolic link anywhere in it, so none is tracked
   here (CLAUDE.md is a one-line file that includes AGENTS.md), which that script holds to. The package ships none
-  of it.
+  of it. `preview.png` at the root is its picture, on made-up events: the plugin marketplace reads it by that name
+  and place, and README.md shows it.
 - `packaging/aur/cloud-calendar/PKGBUILD` — the package (the CLI, the window under `/usr/lib/cloud-calendar/`,
   systemd user units, and `packaging/compat/cloud-calendar-gtk`, the old command kept for bindings and older
   notifications).
   `packaging/systemd/` — `cloud-calendar-notify.{service,timer}` (runs `cloud-calendar notify`
-  every minute). `packaging/repo/` — the signed-repo `install.sh` and its tests. `packaging/check-links.sh` lists
+  every minute). `packaging/repo/` — the signed-repo `install.sh` (which also brings an installed package up to date and
+  installs the agent skill for the desktop user) and its tests. `packaging/check-links.sh` lists
   the shared libraries a binary may link and the newest glibc it may need, so that a package built on the newest
   ring loads on the older ones: the PKGBUILD's `package()` runs it over all it ships, `bin/check` over its own builds.
 - `bin/build-package <arch>` — native, unsigned package build; `bin/arch-run` wraps it in a disposable Arch chroot for CI;
