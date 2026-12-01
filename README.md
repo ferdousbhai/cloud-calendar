@@ -256,7 +256,7 @@ notify_minutes = [10, 1]
 ### For a program: `cloud-calendar watch`
 
 `cloud-calendar watch` stays running and prints one JSON object a line for each timed event as it
-reaches a lead time of `notify_minutes`: the moment a notification would be shown, for a program
+reaches a lead time of `notify_minutes`, for a program
 that reads a pipe (an agent that wants to know what is coming up). It shows no notification, needs
 no timer, and leaves the notifier's cache alone.
 
@@ -266,7 +266,9 @@ no timer, and leaves the notifier's cache alone.
 
 `at` is when the lead was reached, in Unix milliseconds. `--since <unix ms>` also prints the leads
 reached since then for events that have not started (a day back at most), so a reader that was
-away misses nothing still ahead. `--interval <seconds>` sets how often it looks (60 by default).
+away misses nothing still ahead. `--interval <seconds>` sets how often it looks (60 by default). At each look it prints every lead
+that will be reached before the next one, so a line can come up to one interval early and no
+interval, however long, loses an event.
 
 ## Bar widget
 
