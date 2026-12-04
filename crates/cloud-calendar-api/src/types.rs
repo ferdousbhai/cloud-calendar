@@ -113,7 +113,7 @@ pub struct Calendar {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Event {
-    /// `<account>:<provider's own id>`; an occurrence of a repeating event carries the day after `@`.
+    /// `<account>:<provider's own id>`; an occurrence of a repeating event ends in `~<the day it starts>`.
     pub id: String,
     pub account: String,
     pub calendar_id: String,
@@ -137,6 +137,73 @@ impl Event {
     pub fn sort_key(&self) -> (chrono::DateTime<Utc>, bool, String) {
         (self.start.instant(), !self.all_day, self.title.to_lowercase())
     }
+
+    /// Whether each of `words` is somewhere in the title, the location or the notes, whatever the case of either.
+    /// No words match every event.
+    pub fn has_words<S: AsRef<str>>(&self, words: &[S]) -> bool {
+        let text = [Some(&self.title), self.location.as_ref(), self.notes.as_ref()]
+            .into_iter()
+            .flatten()
+            .map(|part| part.to_lowercase())
+            .collect::<Vec<_>>()
+            .join("\n");
+        words.iter().all(|word| text.contains(&word.as_ref().to_lowercase()))
+    }
+}
+
+/// Someone an event was sent to, and what they answered.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Attendee {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// `accepted`, `declined`, `tentative` or `pending` (no answer yet); else the provider's own word, lower-case.
+    pub answer: String,
+    /// The one who sent the invitation.
+    pub organizer: bool,
+}
+
+/// An answer to an invitation in the words every provider's are mapped to (see `Attendee::answer`).
+pub fn answer(raw: &str) -> String {
+    let word = raw.trim().to_lowercase().replace(['-', '_'], "");
+    match word.as_str() {
+        "" | "needsaction" | "pending" | "invited" | "unanswered" | "unknown" => "pending".into(),
+        "maybe" | "tentative" => "tentative".into(),
+        "yes" | "accepted" => "accepted".into(),
+        "no" | "declined" => "declined".into(),
+        _ => raw.trim().to_lowercase(),
+    }
+}
+
+/// A reminder set on an event.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Alarm {
+    /// Minutes before the event starts (negative: after it has).
+    pub minutes_before: i64,
+    /// How it reaches you, or the provider's own words for it, where it says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub how: Option<String>,
+}
+
+/// One event in full: what a listing says of it, and what only a read of the event itself does.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct EventDetail {
+    #[serde(flatten)]
+    pub event: Event,
+    /// How it repeats: an iCalendar rule (`FREQ=WEEKLY;BYDAY=MO`) from Google, and iCloud's and HEY's own words
+    /// for it (`Repeats every 2 weeks`, `every year`). None for an event that doesn't repeat, and for a repeating
+    /// one whose rule wasn't given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<String>,
+    pub attendees: Vec<Attendee>,
+    pub alarms: Vec<Alarm>,
+    /// The address kept on the event (iCloud's URL field), else the event's own page at its provider.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    /// Where its video call is joined, where the provider says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meeting_link: Option<String>,
 }
 
 /// A new event. Dates for both ends make it all-day.

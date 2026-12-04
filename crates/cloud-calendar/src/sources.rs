@@ -1,5 +1,5 @@
 //! What a command showed, said to an agent's harness that asked: where `GHOST_SOURCES` names a file, each event a
-//! command lists is a line added to it, one JSON object an event. Ghost draws them as cards under its answer (its
+//! command lists, finds or shows in full is a line added to it, one JSON object an event. Ghost draws them as cards under its answer (its
 //! CONTRACTS.md, "Sources"). Nothing is written where the variable is not set, and a file that cannot be written
 //! changes nothing the command does.
 use std::io::Write;
@@ -23,16 +23,26 @@ fn clip(text: &str) -> String {
         .to_string()
 }
 
-/// One line an event: the app, the event's id (an occurrence of a repeating event has its own), its title, its
-/// calendar, when it starts (Unix milliseconds) and where it is, or else the first words of its notes. No command
-/// shows one event in full, so every line is `listed`.
-fn lines<'a>(events: impl IntoIterator<Item = &'a Event>) -> String {
+/// How a command showed an event: among a listing's or a search's results, or in full (`event show`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum How {
+    Listed,
+    Read,
+}
+
+/// One line an event: the app, the event's id (an occurrence of a repeating event has its own), how it was shown,
+/// its title, its calendar, when it starts (Unix milliseconds) and where it is, or else the first words of its
+/// notes. The id is the one `cloud-calendar open <id>` takes, which is how Ghost opens a card's event.
+fn lines<'a>(events: impl IntoIterator<Item = &'a Event>, how: How) -> String {
     let mut out = String::new();
     for e in events.into_iter().take(MOST) {
         let mut line = json!({
             "app": "cloud-calendar",
             "id": e.id,
-            "how": "listed",
+            "how": match how {
+                How::Listed => "listed",
+                How::Read => "read",
+            },
             "title": clip(&e.title),
             "at": e.start.instant().timestamp_millis(),
         });
@@ -54,8 +64,8 @@ fn lines<'a>(events: impl IntoIterator<Item = &'a Event>) -> String {
     out
 }
 
-fn say_to<'a>(file: &Path, events: impl IntoIterator<Item = &'a Event>) {
-    let lines = lines(events);
+fn say_to<'a>(file: &Path, events: impl IntoIterator<Item = &'a Event>, how: How) {
+    let lines = lines(events, how);
     if lines.is_empty() {
         return;
     }
@@ -65,10 +75,10 @@ fn say_to<'a>(file: &Path, events: impl IntoIterator<Item = &'a Event>) {
     }
 }
 
-/// Say the events a command listed, where a harness asked.
-pub fn say<'a>(events: impl IntoIterator<Item = &'a Event>) {
+/// Say the events a command showed, and how, where a harness asked.
+pub fn say<'a>(events: impl IntoIterator<Item = &'a Event>, how: How) {
     if let Some(file) = std::env::var_os("GHOST_SOURCES").filter(|file| !file.is_empty()) {
-        say_to(Path::new(&file), events);
+        say_to(Path::new(&file), events, how);
     }
 }
 
@@ -112,12 +122,14 @@ mod tests {
                 ),
                 nameless,
             ],
+            How::Listed,
         );
         say_to(
             &file,
             &[event("hey:401@2026-10-14", "Lunch", None, Some(&"é".repeat(400)))],
+            How::Read,
         );
-        say_to(&file, &[]);
+        say_to(&file, &[], How::Listed);
         let said: Vec<serde_json::Value> = std::fs::read_to_string(&file)
             .unwrap()
             .lines()
@@ -137,7 +149,16 @@ mod tests {
             json!({ "app": "cloud-calendar", "id": "icloud:home/bare", "how": "listed", "title": "Bare", "at": 1_760_000_000_000i64 }),
             "what an event lacks is left out"
         );
-        assert_eq!(said[2]["id"], "hey:401@2026-10-14");
+        assert_eq!(
+            (&said[2]["id"], &said[2]["how"]),
+            (&json!("hey:401@2026-10-14"), &json!("read")),
+            "an event shown in full is read"
+        );
+        // What a line names an event by is what `cloud-calendar open` takes.
+        assert!(
+            said.iter()
+                .all(|line| cloud_calendar_api::provider::valid_event_id(line["id"].as_str().unwrap()))
+        );
         assert_eq!(
             said[2]["text"].as_str().map(|text| text.chars().count()),
             Some(LONGEST),
@@ -151,9 +172,9 @@ mod tests {
         let many: Vec<Event> = (0..150)
             .map(|n| event(&format!("icloud:home/{n}"), "Run", None, None))
             .collect();
-        let said = lines(&many);
+        let said = lines(&many, How::Listed);
         assert_eq!(said.lines().count(), MOST);
         assert!(said.lines().all(|line| line.len() < 8000));
-        say_to(Path::new("/nonexistent-directory/sources.jsonl"), &many);
+        say_to(Path::new("/nonexistent-directory/sources.jsonl"), &many, How::Listed);
     }
 }

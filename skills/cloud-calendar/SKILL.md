@@ -48,7 +48,20 @@ cloud-calendar today --json
 cloud-calendar week --json
 cloud-calendar agenda --from tomorrow --days 14 --json
 cloud-calendar calendars --json
+cloud-calendar search dentist --json
+cloud-calendar search lunch sam --since 2026-01-01 --before 2026-07-01 --limit 50 --json
+cloud-calendar event show '<event-id>' --json
 ```
+
+`search` finds events with every word in the title, location or notes (any case)
+across all accounts; `--account` and `--calendar` (ID or name) narrow it. It
+looks one year back to one year ahead unless `--since`/`--before` say otherwise,
+and returns 20 (`--limit`, up to 500): upcoming first, then past, latest first.
+The summary says the window and total. Use whole words: Google matches no part
+of a word. `event show` gives one event in full by a listed ID, including one
+occurrence of a repeating event: `repeat`, `attendees` (with `answer`), `alarms`,
+`link`, `meeting_link`. `cloud-calendar open '<event-id>'` shows it in the
+owner's window; use it only when asked to open or show it on screen.
 
 Output: `{ok, data, summary, meta: {warnings}}`. Check warnings even after a
 successful exit: failed accounts are omitted, so an empty result does not prove

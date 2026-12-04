@@ -18,6 +18,8 @@ set -Eeuo pipefail
 # the window shows. A line `@sibling <app>/gws/<account> <address>` puts a Google sign-in of that address where another
 # Cloud app (cloudmail, cloud-contacts) keeps one, as the stand-in `gws` keeps them; a script with such lines runs with
 # the built-in Google client, the one the apps share a sign-in under, where the others run with a client of their own.
+# A line `@open <event id>` starts the window as `cloud-calendar open <event id>` does: with `open` and the ID as its
+# arguments.
 (( $# >= 2 )) || { echo "usage: dev/qa.sh <app-binary> <script.jsonl>..." >&2; exit 2; }
 app=$(realpath -- "$1")
 shift
@@ -74,9 +76,12 @@ for script in "$@"; do
   : > "$run/config/cloud-calendar/gws/google/credentials.enc"
   client=(CLOUD_CALENDAR_GOOGLE_CLIENT_ID=qa CLOUD_CALENDAR_GOOGLE_CLIENT_SECRET=qa)
   secret=qa
+  opens=()
   while IFS= read -r line; do
     if [[ $line == '@to-fakes' ]]; then
       for (( n = 0; n < days / 7; n++ )); do printf '%s\n' '{"do":"key","keys":"h"}'; done
+    elif [[ $line == '@open '* ]]; then
+      opens=(open "${line#@open }")
     elif [[ $line == '@gws '* ]]; then
       printf '%s\n' "${line#@gws }" >> "$run/gws.expected"
     elif [[ $line == '@sibling '* ]]; then
@@ -109,7 +114,7 @@ for script in "$@"; do
       FAKE_GWS_LOG="$run/gws.log" \
       "${client[@]}" \
       GDK_BACKEND=broadway BROADWAY_DISPLAY=":$display" OMUI_QA=1 OMUI_QA_INPUT="127.0.0.1:$port" OMUI_QA_FD=3 \
-      timeout "${OMUI_QA_TIMEOUT:-120}" "$app" <"$run/script.jsonl" 3>"$run/answers"
+      timeout "${OMUI_QA_TIMEOUT:-120}" "$app" "${opens[@]}" <"$run/script.jsonl" 3>"$run/answers"
   ) &
   app_pid=$!
   wait "$app_pid" || status=$?

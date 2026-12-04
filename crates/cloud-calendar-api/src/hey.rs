@@ -4,7 +4,9 @@
 //!
 //! Commands used: `hey calendar list`, `hey event week <date> --all` (HEY's own expansion of
 //! repeating events, over the calendars switched on in HEY), `hey event add`, `hey event edit` and
-//! `hey event delete`. Clock times are written in this machine's IANA time zone and named with
+//! `hey event delete`. hey has no read of one event and no search of events: one event in full is its row of the
+//! week its ID names, and a search reads every week of its window (`hey event list` reads a window at once, but
+//! lists a repeating event only on the day its series began). Clock times are written in this machine's IANA time zone and named with
 //! `--time-zone`: hey 1.7 otherwise sends an empty zone when `TZ` is unset (usual on Arch), which
 //! HEY reads as UTC. A repeating event can't be changed here: `hey event edit <series>` finds a
 //! series by the day it began (or within a year of today), which a week listing doesn't give.
@@ -134,6 +136,50 @@ fn span_args(start: &Time, end: &Time, zone: &(String, chrono_tz::Tz)) -> Vec<St
                 e.format("%H:%M").to_string(),
             ]
         }
+    }
+}
+
+/// What a row of `hey event week` says of an event beyond a listing's: how it repeats (HEY's own words), who was
+/// invited and what they answered, its reminders, and its page in HEY (hey-sdk `generated.Recording`:
+/// `recurrence_schedule`, `attendances`, `organizer`, `reminders`, `edit_url`).
+fn detail_of(event: Event, row: &Value) -> EventDetail {
+    let organizer = text(&row["organizer"]["email_address"]).to_lowercase();
+    let attendees = row["attendances"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|a| {
+            let email = nonempty(text(&a["email_address"]));
+            Attendee {
+                name: nonempty(text(&a["name"])),
+                organizer: !organizer.is_empty() && email.as_ref().is_some_and(|e| e.to_lowercase() == organizer),
+                email,
+                answer: answer(a["status"].as_str().unwrap_or_default()),
+            }
+        })
+        .collect();
+    let alarms = row["reminders"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| {
+            Some(Alarm {
+                // `duration` is seconds before the start.
+                minutes_before: r["duration"].as_i64()? / 60,
+                how: nonempty(text(&r["label"])),
+            })
+        })
+        .collect();
+    let schedule = &row["recurrence_schedule"];
+    let repeat = nonempty(text(&schedule["description"])).filter(|_| !schedule["kind"].is_null());
+    EventDetail {
+        repeat,
+        attendees,
+        alarms,
+        // HEY's page of an event is the one that changes it.
+        link: nonempty(text(&row["edit_url"])),
+        meeting_link: None,
+        event,
     }
 }
 
@@ -449,6 +495,56 @@ impl Provider for Hey {
             }
         }
         Ok(out)
+    }
+
+    /// An event's ID says which day it is on, as a listing writes it: HEY finds no event without one.
+    fn is_event_id(&self, id: &str) -> bool {
+        self.target(id)
+            .is_ok_and(|(_, occurrence, day)| occurrence || day.is_some())
+    }
+
+    /// HEY has no read of one event, and no search: the event is found in the week its ID says it starts in, read
+    /// as a listing reads it (`hey event week`), which is where the ID came from.
+    fn event(&self, id: &str) -> Result<EventDetail> {
+        let (_, _, day) = self.target(id)?;
+        let local = provider::local_id(&self.name, "HEY", id)?;
+        let day = match (day, provider::split_occurrence(local).1) {
+            (Some(day), _) => NaiveDate::parse_from_str(&day, "%Y-%m-%d").ok(),
+            (None, Some(occurrence)) => NaiveDate::parse_from_str(&occurrence[..8], "%Y%m%d").ok(),
+            (None, None) => None,
+        }
+        .ok_or_else(|| {
+            Error::bad_request(format!(
+                "HEY: {id} doesn't say which day the event is on; use the ID a listing gives it (hey:<id>@<day>)"
+            ))
+        })?;
+        // The ID's day is UTC's and HEY's week the account's: at a week's edge the event is in the week beside it.
+        let mut asked = Vec::new();
+        for near in [Some(day), day.pred_opt(), day.succ_opt()].into_iter().flatten() {
+            let monday = near - chrono::Days::new(u64::from(chrono::Datelike::weekday(&near).num_days_from_monday()));
+            if asked.contains(&monday) {
+                continue;
+            }
+            asked.push(monday);
+            let data = self.run(&Self::args(&[
+                "event",
+                "week",
+                &near.format("%Y-%m-%d").to_string(),
+                "--all",
+            ]))?;
+            let found = data
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find_map(|row| Some((self.row_event(row).filter(|e| e.id == id)?, row)));
+            if let Some((event, row)) = found {
+                return Ok(detail_of(event, row));
+            }
+        }
+        Err(self.fail(
+            ErrorKind::NotFound,
+            format!("no event {id} in the week of {day} (moved or deleted?)"),
+        ))
     }
 
     fn create(&self, event: &NewEvent) -> Result<String> {

@@ -351,7 +351,11 @@ fn icloud_add_change_delete() {
         (put.query["methodOverride"].as_str(), put.query["ifMatch"].as_str()),
         ("PUT", "C=dentist@U=1")
     );
-    assert_eq!(put.body["Alarm"], json!([{"guid": "dentist:a1", "pGuid": "dentist"}]));
+    assert_eq!(put.body["Alarm"].as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        (&put.body["Alarm"][0]["guid"], &put.body["Alarm"][0]["pGuid"]),
+        (&json!("dentist:a1"), &json!("dentist"))
+    );
     let stored = home.web.events.lock().unwrap()["dentist"].clone();
     assert_eq!(
         (
@@ -933,6 +937,440 @@ fn accounts_merge_into_one_agenda() {
     assert!(ids(&v).iter().all(|i| i.starts_with("icloud:")) && !ids(&v).is_empty());
 }
 
+/// A home with all three stand-in accounts linked: nine events, all in the week of 2026-10-12.
+fn merged(name: &str) -> Home {
+    let home = Home::new(name, true);
+    home.link_google();
+    let mut config = home.file("config/cloud-calendar/config.toml");
+    config.push_str("\n[accounts.hey]\n\n[accounts.icloud]\n");
+    home.config(&config);
+    home
+}
+
+/// The fakes' month, which a search is narrowed to: a day of it costs the stand-in HEY one run a week.
+const OCTOBER: [&str; 4] = ["--since", "2026-10-01", "--before", "2026-11-01"];
+
+fn search(home: &Home, args: &[&str], env: &[(&str, &str)]) -> (Value, i32) {
+    let mut all = vec!["search"];
+    all.extend(args);
+    all.extend(OCTOBER);
+    home.json(&all, env)
+}
+
+#[test]
+fn search_finds_events_by_their_words_across_every_account() {
+    let home = merged("search");
+
+    // Every word, in the title, the location or the notes, whatever its case.
+    let (v, code) = search(&home, &["dentist"], &[]);
+    assert_eq!((code, ids(&v)), (0, vec!["icloud:home/dentist".to_string()]), "{v}");
+    assert_eq!(v["summary"], "1 events with \"dentist\" from 2026-10-01 to 2026-11-01");
+    let (v, _) = search(&home, &["DENT", "main", "Forms"], &[]);
+    assert_eq!(ids(&v), ["icloud:home/dentist"], "title, location and notes: {v}");
+    let (v, code) = search(&home, &["dentist lisbon"], &[]);
+    assert_eq!((code, ids(&v).len()), (0, 0), "a word that is nowhere: {v}");
+    assert_eq!(
+        v["summary"],
+        "0 events with \"dentist lisbon\" from 2026-10-01 to 2026-11-01"
+    );
+
+    // Google is asked through its own search, which takes whole words; the other two are read and matched here.
+    let (v, _) = search(&home, &["standup"], &[]);
+    assert_eq!(
+        ids(&v),
+        [
+            "icloud:home/standup~20261013T080000Z",
+            "google:me@gmail.com/s1_20261012T080000Z~20261012T080000Z"
+        ],
+        "{v}"
+    );
+    let gws = home.file("gws.log");
+    assert!(
+        gws.lines()
+            .any(|l| l.contains("events\tlist") && l.contains(r#""q":"standup""#)),
+        "{gws}"
+    );
+    assert!(
+        !home.file("hey.log").contains("standup"),
+        "hey has no search to be asked"
+    );
+    let (v, _) = search(&home, &["stand"], &[]);
+    assert_eq!(ids(&v), ["icloud:home/standup~20261013T080000Z"], "{v}");
+    // What Google finds by someone invited is not a match of the title, the location or the notes.
+    let (v, _) = search(&home, &["sara"], &[]);
+    assert_eq!(ids(&v).len(), 0, "{v}");
+
+    // No words: everything in the window. All of it is past, so the latest comes first.
+    let (all, _) = search(&home, &[], &[]);
+    assert_eq!(
+        ids(&all),
+        [
+            "icloud:home/trip",
+            "hey:402@2026-10-15",
+            "hey:401@2026-10-14",
+            "icloud:home/dentist",
+            "google:me@gmail.com/g1",
+            "icloud:home/standup~20261013T080000Z",
+            "hey:500~20261013T060000Z",
+            "google:me@gmail.com/s1_20261012T080000Z~20261012T080000Z",
+            "google:en.usa#holiday@group.v.calendar.google.com/hol1",
+        ]
+    );
+    assert_eq!(all["summary"], "9 events from 2026-10-01 to 2026-11-01");
+    assert!(
+        !all.to_string().contains("Should not show"),
+        "calendars hidden in Google aren't searched"
+    );
+    let (v, _) = search(&home, &["--limit", "2"], &[]);
+    assert_eq!(ids(&v), ["icloud:home/trip", "hey:402@2026-10-15"]);
+    assert_eq!(v["summary"], "the first 2 of 9 events from 2026-10-01 to 2026-11-01");
+
+    // One account, one calendar (by its name or its ID), and a mistake in either said as one.
+    let (v, _) = search(&home, &["--account", "hey"], &[]);
+    assert_eq!(
+        ids(&v),
+        ["hey:402@2026-10-15", "hey:401@2026-10-14", "hey:500~20261013T060000Z"]
+    );
+    assert!(v["summary"].as_str().unwrap().contains(" of hey "), "{v}");
+    for calendar in ["home", "icloud:home"] {
+        let (v, code) = search(&home, &["--calendar", calendar], &[]);
+        assert_eq!(code, 0, "{v}");
+        assert_eq!(
+            ids(&v),
+            [
+                "icloud:home/trip",
+                "icloud:home/dentist",
+                "icloud:home/standup~20261013T080000Z"
+            ],
+            "{calendar}"
+        );
+    }
+    let (v, _) = search(&home, &["trip", "--calendar", "Personal", "--account", "hey"], &[]);
+    assert_eq!(ids(&v), ["hey:402@2026-10-15"]);
+    for wrong in [&["--account", "nope"][..], &["--calendar", "Nope"]] {
+        let (v, code) = search(&home, wrong, &[]);
+        assert_eq!((code, v["error"]["code"].as_str()), (1, Some("not_found")), "{v}");
+    }
+
+    // An account that could not be searched is a warning, and the summary names it.
+    let (v, code) = search(&home, &["standup"], &[("FAKE_GWS_MODE", "expired")]);
+    assert_eq!(
+        (code, ids(&v)),
+        (0, vec!["icloud:home/standup~20261013T080000Z".to_string()])
+    );
+    assert_eq!(
+        v["summary"],
+        "1 events with \"standup\" from 2026-10-01 to 2026-11-01; not searched: google"
+    );
+    assert_eq!(v["meta"]["warnings"][0]["account"], "google", "{v}");
+
+    // Unless told otherwise it looks a year back and a year ahead, and says so.
+    let (v, code) = home.json(&["search", "dentist", "--account", "icloud"], &[]);
+    assert_eq!(code, 0, "{v}");
+    let today = chrono::Local::now().date_naive();
+    let year = chrono::Months::new(12);
+    assert_eq!(
+        v["summary"].as_str().unwrap().split_once(" from ").unwrap().1,
+        format!(
+            "{} to {} (one year back to one year ahead)",
+            today.checked_sub_months(year).unwrap(),
+            today.checked_add_months(year).unwrap()
+        )
+    );
+    let (v, _) = home.json(&["search", "--account", "icloud", "--since", "2026-10-14"], &[]);
+    assert!(
+        !v["summary"].as_str().unwrap().contains("one year back"),
+        "a window that was asked for is only named: {v}"
+    );
+
+    // The other ways out, and what is refused.
+    let out = home.run(
+        &[
+            "search",
+            "trip",
+            "--ids-only",
+            "--since",
+            "2026-10-01",
+            "--before",
+            "2026-11-01",
+        ],
+        "",
+        &[],
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "icloud:home/trip\nhey:402@2026-10-15\n"
+    );
+    let out = home.run(
+        &[
+            "search",
+            "--count",
+            "--account",
+            "icloud",
+            "--since",
+            "2026-10-01",
+            "--before",
+            "2026-11-01",
+        ],
+        "",
+        &[],
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "3\n");
+    let out = home.run(
+        &[
+            "--styled",
+            "search",
+            "dentist",
+            "--since",
+            "2026-10-01",
+            "--before",
+            "2026-11-01",
+        ],
+        "",
+        &[],
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "Wed 14 Oct 2026 09:00–10:00  Dentist  · Home (icloud) · Main St\n    icloud:home/dentist\n1 events with \"dentist\" from 2026-10-01 to 2026-11-01\n"
+    );
+    for wrong in [
+        &["search", "--since", "2026-11-01", "--before", "2026-10-01"][..],
+        &["search", "--since", "2026-10-01", "--before", "2026-10-01"],
+        &["search", "--since", "2000-01-01"],
+        &["search", "--since", "soon"],
+        &["search", "--limit", "0"],
+        &["search", "--limit", "501"],
+    ] {
+        let (v, code) = home.json(wrong, &[]);
+        assert_eq!(
+            (code, v["error"]["code"].as_str()),
+            (1, Some("bad_request")),
+            "{wrong:?}: {v}"
+        );
+    }
+
+    // Where a harness asked, what a search showed is said to it as listed: the events it showed, no more.
+    let sources = home.dir.join("sources.jsonl");
+    let asked = [("GHOST_SOURCES", sources.to_str().unwrap())];
+    let (v, _) = search(&home, &["--limit", "3"], &asked);
+    let said: Vec<Value> = home
+        .file("sources.jsonl")
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(
+        said.iter().map(|s| s["id"].as_str().unwrap()).collect::<Vec<_>>(),
+        ids(&v)
+    );
+    assert!(
+        said.iter()
+            .all(|s| s["app"] == "cloud-calendar" && s["how"] == "listed")
+    );
+}
+
+#[test]
+fn event_show_reads_one_event_in_full() {
+    let home = merged("show");
+    let show = |id: &str| {
+        let (v, code) = home.json(&["event", "show", id], &[]);
+        assert_eq!(code, 0, "{id}: {v}");
+        assert_eq!(v["data"]["id"], id, "an event keeps the ID it was asked for by");
+        v["data"].clone()
+    };
+
+    // iCloud: what a listing says, and the invitees, alarms and link only the event's own read does.
+    let dentist = show("icloud:home/dentist");
+    assert_eq!(
+        dentist,
+        json!({
+            "id": "icloud:home/dentist", "account": "icloud", "calendar_id": "icloud:home", "calendar": "Home",
+            "color": "#FF2968", "title": "Dentist",
+            "start": "2026-10-14T09:00:00+00:00", "end": "2026-10-14T10:00:00+00:00", "all_day": false,
+            "location": "Main St", "notes": "bring forms", "recurring": false,
+            "attendees": [
+                {"name": "Ada Lovelace", "email": "me@icloud.com", "answer": "accepted", "organizer": true},
+                {"email": "sam@example.com", "answer": "pending", "organizer": false},
+            ],
+            "alarms": [{"minutes_before": 30, "how": "message"}],
+        })
+    );
+    // One occurrence of a repeating event: its own start, and its series' rule in Apple's words.
+    let standup = show("icloud:home/standup~20261013T080000Z");
+    assert_eq!(
+        (
+            &standup["start"],
+            &standup["end"],
+            &standup["recurring"],
+            &standup["repeat"]
+        ),
+        (
+            &json!("2026-10-13T08:00:00+00:00"),
+            &json!("2026-10-13T08:15:00+00:00"),
+            &json!(true),
+            &json!("Repeats every week")
+        )
+    );
+    // An occurrence a week on is that week's, though icloud.com answers with the series as it began.
+    let later = show("icloud:home/standup~20261020T080000Z");
+    assert_eq!(
+        (&later["start"], &later["end"]),
+        (&json!("2026-10-20T08:00:00+00:00"), &json!("2026-10-20T08:15:00+00:00"))
+    );
+    let trip = show("icloud:home/trip");
+    assert_eq!(
+        (&trip["start"], &trip["end"], &trip["all_day"]),
+        (&json!("2026-10-16"), &json!("2026-10-18"), &json!(true))
+    );
+
+    // Google: who answered what, the event's own reminders, its page and its call.
+    let review = show("google:me@gmail.com/g1");
+    assert_eq!(
+        (&review["title"], &review["calendar"], &review["start"]),
+        (
+            &json!("Design review"),
+            &json!("Me"),
+            &json!("2026-10-13T14:00:00+00:00")
+        )
+    );
+    assert_eq!(
+        review["attendees"],
+        json!([
+            {"email": "me@gmail.com", "answer": "accepted", "organizer": true},
+            {"name": "Sara", "email": "sara@example.com", "answer": "pending", "organizer": false},
+            {"email": "tom@example.com", "answer": "declined", "organizer": false},
+        ])
+    );
+    assert_eq!(
+        review["alarms"],
+        json!([{"minutes_before": 10, "how": "popup"}, {"minutes_before": 1440, "how": "email"}])
+    );
+    assert_eq!(
+        (&review["link"], &review["meeting_link"], review.get("repeat")),
+        (
+            &json!("https://www.google.com/calendar/event?eid=g1"),
+            &json!("https://meet.google.com/abc-defg-hij"),
+            None
+        )
+    );
+    // An occurrence's rule is its series', and with no reminders of its own it has its calendar's.
+    let standup = show("google:me@gmail.com/s1_20261012T080000Z~20261012T080000Z");
+    assert_eq!(
+        (
+            &standup["repeat"],
+            &standup["recurring"],
+            &standup["start"],
+            &standup["alarms"]
+        ),
+        (
+            &json!("FREQ=WEEKLY;BYDAY=MO"),
+            &json!(true),
+            &json!("2026-10-12T08:00:00+00:00"),
+            &json!([{"minutes_before": 30, "how": "popup"}])
+        )
+    );
+    let gws = home.file("gws.log");
+    assert!(
+        gws.lines()
+            .any(|l| l.contains("events\tget") && l.contains(r#""eventId":"s1""#)),
+        "{gws}"
+    );
+
+    // HEY has no read of one event: it is found in the week its ID names.
+    let lunch = show("hey:401@2026-10-14");
+    assert_eq!(
+        (&lunch["title"], &lunch["location"], &lunch["notes"], &lunch["calendar"]),
+        (
+            &json!("Lunch with Sam"),
+            &json!("Café"),
+            &json!("Bring the menu"),
+            &json!("Personal")
+        )
+    );
+    assert_eq!(
+        lunch["attendees"],
+        json!([
+            {"name": "Me", "email": "me@hey.com", "answer": "accepted", "organizer": true},
+            {"name": "Sam", "email": "sam@example.com", "answer": "pending", "organizer": false},
+        ])
+    );
+    assert_eq!(
+        (&lunch["alarms"], &lunch["link"], lunch.get("repeat")),
+        (
+            &json!([{"minutes_before": 30, "how": "30 minutes before"}]),
+            &json!("https://app.hey.com/calendar/events/401/edit"),
+            None
+        )
+    );
+    assert!(
+        home.file("hey.log")
+            .lines()
+            .any(|l| l == "event\tweek\t2026-10-14\t--all"),
+        "{}",
+        home.file("hey.log")
+    );
+    let gym = show("hey:500~20261013T060000Z");
+    assert_eq!(
+        (&gym["repeat"], &gym["recurring"], &gym["start"]),
+        (&json!("every week"), &json!(true), &json!("2026-10-13T06:00:00+00:00"))
+    );
+
+    // For people: a field a line, and what the event lacks left out.
+    let out = home.run(&["--styled", "event", "show", "google:me@gmail.com/g1"], "", &[]);
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "Design review\n  Calendar:  Me (google)\n  When:      Tue 13 Oct 2026 14:00–15:00\n  Attendees: me@gmail.com: accepted, organizer\n             Sara <sara@example.com>: pending\n             tom@example.com: declined\n  Alarms:    10 minutes before (popup)\n             1 day before (email)\n  Link:      https://www.google.com/calendar/event?eid=g1\n  Meeting:   https://meet.google.com/abc-defg-hij\n  ID:        google:me@gmail.com/g1\n"
+    );
+    let out = home.run(
+        &["--styled", "event", "show", "icloud:home/standup~20261013T080000Z"],
+        "",
+        &[],
+    );
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(text.contains("  Repeats:   Repeats every week\n"), "{text}");
+    let out = home.run(&["--styled", "event", "show", "icloud:home/dentist"], "", &[]);
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        text.contains("  Location:  Main St\n") && text.contains("  Notes:\n    bring forms\n"),
+        "{text}"
+    );
+    let out = home.run(&["event", "show", "icloud:home/trip", "--ids-only"], "", &[]);
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "icloud:home/trip\n");
+
+    // An event that is not there, in each account, and an ID that is no account's.
+    for (id, code) in [
+        ("icloud:home/nope", "not_found"),
+        ("google:me@gmail.com/nope", "not_found"),
+        ("hey:999@2026-10-14", "not_found"),
+        ("hey:401@2026-11-20", "not_found"),
+        ("hey:401", "bad_request"),
+        ("icloud:home", "not_found"),
+        ("work:home/dentist", "not_found"),
+        ("dentist", "not_found"),
+    ] {
+        let (v, status) = home.json(&["event", "show", id], &[]);
+        assert_eq!((status, v["error"]["code"].as_str()), (1, Some(code)), "{id}: {v}");
+    }
+
+    // Where a harness asked, an event shown in full is said to it as read, by the ID `open` takes.
+    let sources = home.dir.join("sources.jsonl");
+    let asked = [("GHOST_SOURCES", sources.to_str().unwrap())];
+    let (v, code) = home.json(&["event", "show", "icloud:home/dentist"], &asked);
+    assert_eq!((code, &v["data"]), (0, &dentist));
+    let (_, code) = home.json(&["event", "show", "icloud:home/nope"], &asked);
+    assert_eq!(code, 1);
+    assert_eq!(
+        home.file("sources.jsonl")
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>(),
+        [json!({
+            "app": "cloud-calendar", "id": "icloud:home/dentist", "how": "read", "title": "Dentist", "from": "Home",
+            "at": 1_791_968_400_000i64, "text": "Main St",
+        })],
+        "one line for the event read, and none for the one that was not found"
+    );
+}
+
 #[test]
 fn watch_prints_a_line_as_an_event_reaches_its_lead_and_shows_no_notification() {
     let home = Home::new("watch", true);
@@ -1246,6 +1684,91 @@ fn open_runs_the_desktop_app() {
     assert!(v["error"]["message"].as_str().unwrap().contains("no-such-app"), "{v}");
 }
 
+/// `cloud-calendar open <id>` is how Ghost opens a card's event: the app is run with `open` and the ID, as one
+/// argument, for every ID a command shows an event by and says to `GHOST_SOURCES`. What is not an event's ID of a
+/// linked account is a usage error, and runs nothing.
+#[test]
+fn open_takes_the_id_of_every_event_a_command_shows_and_nothing_else() {
+    let home = merged("open-event");
+    let (app, log) = fake_app(&home);
+    let sources = home.dir.join("sources.jsonl");
+    let env = [
+        ("CLOUD_CALENDAR_GTK_BINARY", app.to_str().unwrap()),
+        ("FAKE_APP_LOG", log.to_str().unwrap()),
+        ("GHOST_SOURCES", sources.to_str().unwrap()),
+    ];
+    // Every kind of event the three accounts have, listed, found and read in full.
+    let (v, code) = home.json(&["agenda", "--from", "2026-10-12", "--days", "7"], &env);
+    assert_eq!((code, ids(&v).len()), (0, 9), "{v}");
+    let (_, code) = search(&home, &["standup"], &env);
+    assert_eq!(code, 0);
+    let (_, code) = home.json(&["event", "show", "hey:401@2026-10-14"], &env);
+    assert_eq!(code, 0);
+    let said: Vec<String> = home
+        .file("sources.jsonl")
+        .lines()
+        .map(|line| {
+            serde_json::from_str::<Value>(line).unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+    assert_eq!(said.len(), 9 + 2 + 1, "{said:?}");
+    let mut ran = String::new();
+    for id in &said {
+        let out = home.run(&["open", id], "", &env);
+        assert!(out.status.success(), "{id}: {}", String::from_utf8_lossy(&out.stderr));
+        ran.push_str(&format!("ran open {id}\n"));
+    }
+    assert_eq!(
+        home.file("app.log"),
+        ran,
+        "the ID reaches the app whole, as one argument"
+    );
+
+    // Refused before anything is opened: a word, a calendar's ID, an account that is not linked, an option, more
+    // than one argument, and anything a terminal or a log would read as more than a name.
+    for wrong in [
+        &["open", "dentist"][..],
+        &["open", "icloud:home"],
+        &["open", "icloud:"],
+        &["open", "google:me@gmail.com"],
+        &["open", "hey:lunch"],
+        &["open", "hey:401"],
+        &["open", "hey:401@tomorrow"],
+        &["open", "work:home/dentist"],
+        &["open", "iCloud:home/dentist"],
+        &["open", ":home/dentist"],
+        &["open", ""],
+        &["open", "-icloud:home/dentist"],
+        &["open", "--yes"],
+        &["open", "icloud:home/den\ntist"],
+        &["open", "icloud:home/den\u{1b}[2Jtist"],
+        &["open", "icloud:home/dentist", "icloud:home/trip"],
+        &["open", "icloud:home/dentist", "--yes"],
+    ] {
+        let (v, code) = home.json(wrong, &env);
+        assert_eq!(
+            (code, v["error"]["code"].as_str()),
+            (1, Some("usage")),
+            "{wrong:?}: {v}"
+        );
+    }
+    let long = format!("icloud:home/{}", "a".repeat(2000));
+    let (v, code) = home.json(&["open", &long], &env);
+    assert_eq!((code, v["error"]["code"].as_str()), (1, Some("usage")), "{v}");
+    assert_eq!(home.file("app.log"), ran, "nothing was opened for any of them");
+    // At a terminal the same mistake is a line of text, and still exit 1.
+    let out = home.run(&["--styled", "open", "dentist"], "", &env);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).starts_with("error: `open` takes an event's ID"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
 /// The window's old command still opens it, for the key bindings and older notifications that run it: the package
 /// installs packaging/compat/cloud-calendar-gtk beside `cloud-calendar`, and it runs `cloud-calendar open`.
 #[test]
@@ -1275,7 +1798,13 @@ fn the_old_command_opens_the_window() {
 #[test]
 fn help_and_version_need_no_display_and_no_gtk() {
     let home = Home::new("help", true);
-    for args in [&["--help"][..], &["--version"], &["open", "--help"]] {
+    for args in [
+        &["--help"][..],
+        &["--version"],
+        &["open", "--help"],
+        &["search", "--help"],
+        &["event", "show", "--help"],
+    ] {
         let out = home.run(args, "", &[]);
         assert!(
             out.status.success(),
@@ -1285,7 +1814,16 @@ fn help_and_version_need_no_display_and_no_gtk() {
         assert!(!out.stdout.is_empty(), "{args:?} printed nothing");
     }
     let help = String::from_utf8(home.run(&["--help"], "", &[]).stdout).unwrap();
-    assert!(help.contains("open"), "{help}");
+    assert!(help.contains("open") && help.contains("search"), "{help}");
+    // The new commands' help ends in examples to copy.
+    for args in [
+        &["open", "--help"][..],
+        &["search", "--help"],
+        &["event", "show", "--help"],
+    ] {
+        let help = String::from_utf8(home.run(args, "", &[]).stdout).unwrap();
+        assert!(help.contains("EXAMPLES:\n  cloud-calendar "), "{args:?}: {help}");
+    }
     let binary = std::fs::read(env!("CARGO_BIN_EXE_cloud-calendar")).unwrap();
     let links = |library: &[u8]| binary.windows(library.len()).any(|w| w == library);
     assert!(!links(b"libgtk-4.so"), "the command line links GTK");

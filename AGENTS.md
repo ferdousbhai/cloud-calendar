@@ -77,7 +77,7 @@ window opens on the desktop and no real account is read. `dev/qa/*.jsonl` drive 
 fakes through omui's scripted QA (feature `qa`, which release builds and the PKGBUILD leave off):
 `dev/qa.sh` runs them on a private broadway display with no session bus, and any GTK warning fails a
 run. Widgets are found by accessible name, so two that look alike get their own
-(`Property::Label`). A script line `@gws <count> <pattern>` checks what reached the stand-in Google, and `@sibling <app>/gws/<account> <address>` stages another Cloud app's Google sign-in (the run then uses the built-in client). README.md's
+(`Property::Label`). A script line `@open <event id>` starts the app as `cloud-calendar open <event id>` does, `@gws <count> <pattern>` checks what reached the stand-in Google, and `@sibling <app>/gws/<account> <address>` stages another Cloud app's Google sign-in (the run then uses the built-in client). README.md's
 picture is `docs/screenshot.png`, taken by `dev/qa/accounts.jsonl`. `dev/qa/language.jsonl` switches the language with omui's QA
 `language` command into `dev/qa/da.json` (a few Danish strings only QA builds carry, registered by `main.rs`) and opens the shortcut overlay. Shots of the main window go to `CLOUD_CALENDAR_QA_SHOTS`; the editor and
 Accounts are windows of their own, which `shot` does not take, so their pictures are preview.sh's.
@@ -102,10 +102,21 @@ is named in the last line and in the run's summary, and has not passed.
   (Omarchy's convention); a failure goes to stderr only, as `{ok: false, error: {code, message}}`
   unless output is text, and its `code` (`ErrorKind::code`, or `usage`) is what tells failures apart.
   Keep new commands on this contract; destructive commands take `--yes`.
-- A command that lists events (`agenda`, `today`, `week`) says so where `GHOST_SOURCES` names a file (the CLI's
-  `sources.rs`): a line an event (`listed`, the first 100), which Ghost draws as cards under its answer (Ghost's
-  CONTRACTS.md, "Sources"). It is no part of a command's output, and the skill does not speak of it: the model is
-  told nothing. A command that shows one event in full would say `read`.
+- A command that shows events says so where `GHOST_SOURCES` names a file (the CLI's `sources.rs`): a line an
+  event, `listed` for a listing's or a search's (`agenda`, `today`, `week`, `search`; the first 100) and `read` for
+  one shown in full (`event show`), which Ghost draws as cards under its answer (Ghost's CONTRACTS.md, "Sources").
+  It is no part of a command's output, and the skill does not speak of it: the model is told nothing. Ghost's bar
+  opens a card by running `cloud-calendar open <id>` with the line's `id` as one argument, so every ID a line says
+  must be one `open` takes (`provider::valid_event_id`, then the account's `is_event_id`; the CLI test
+  `open_takes_the_id_of_every_event_a_command_shows_and_nothing_else` holds the two together), and anything else is
+  a usage error that opens nothing.
+- `cloud-calendar open <id>` hands the window `open <id>`; the window's `main.rs` checks it again and activates its
+  application action `show-event`, which reaches the app already running, and `Ui::show_event` reads the event
+  (`Provider::event`), moves to its week and opens it. `dev/qa/open-event.jsonl` runs both: `@open <id>` in a script
+  starts the app so, and the action is what a second launch sends.
+- `search` asks each account through `Provider::search` (Google's `q`; the default reads the window, as iCloud and
+  HEY must) and `Calendars::search` keeps what has every word in the title, location or notes, so the rule is one
+  whatever a provider's own search matches.
 - IDs are prefixed with the account name (`icloud:…`, `google:…`, `hey:…`); a new provider must
   do the same and be added to `provider::open`.
 - No secrets of its own: iCloud uses icloud-session (git dependency pinned by `rev` in the root

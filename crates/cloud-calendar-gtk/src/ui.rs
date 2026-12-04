@@ -423,6 +423,39 @@ impl Ui {
         self.window.present();
     }
 
+    /// Shows one event, by its ID: what `cloud-calendar open <id>` asks of the window. The event is read from its
+    /// account, the week (or the agenda) moves to the day it starts on, with nothing searched for, and the event
+    /// opens as a click on it does. With an editor or Accounts already open, which may hold work, the week moves
+    /// behind it and nothing more opens. An event that cannot be read (deleted since, an account that fails) is
+    /// said, and the window stays where it was.
+    pub fn show_event(self: &Rc<Self>, id: &str) {
+        let Some(cals) = self.calendars.borrow().clone() else {
+            return;
+        };
+        let (ui, id) = (Rc::downgrade(self), id.to_owned());
+        glib::MainContext::default().spawn_local(async move {
+            let read = gio::spawn_blocking(move || cals.event(&id)).await;
+            let Some(ui) = ui.upgrade() else { return };
+            let shown = match read {
+                Ok(Ok(shown)) => shown,
+                Ok(Err(e)) => return ui.shell.toast(&tr!("Couldn't open that event: {}", e.message)),
+                Err(_) => return,
+            };
+            let day = shown.event.start.local_date();
+            ui.state.borrow_mut().anchor = day;
+            // Setting the text reads the period again only if there was a search; `reload` does either way.
+            ui.search.set_text("");
+            ui.reload();
+            let busy = gtk::Window::list_toplevels()
+                .into_iter()
+                .filter_map(|w| w.downcast::<gtk::Window>().ok())
+                .any(|w| w.is_visible() && w.transient_for().is_some_and(|parent| parent == ui.window));
+            if !busy {
+                editor::open(&ui, Some(shown.event), day);
+            }
+        });
+    }
+
     /// Closes the editor or Accounts and then the main window, which ends the application once its writes are done.
     /// A window that does not close (an editor asking about its changes, or in the middle of a save) keeps the app
     /// open; the editor quits again itself if its changes are then discarded.

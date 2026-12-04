@@ -376,9 +376,32 @@ fn handle(req: &Req, events: &Mutex<HashMap<String, Value>>) -> (u16, Value) {
             (200, json!({"Event": list}))
         }
         ("GET", ["eventdetail", _, guid]) => match events.get(*guid) {
+            // As icloud.com answers: the event, and beside it every alarm, invitee and rule the answer names, each
+            // with the guid of the event it is of (a rule with its series').
             Some(e) => (
                 200,
-                json!({"Event": [e], "Alarm": [{"guid": format!("{guid}:a1"), "pGuid": guid}, {"guid": "other:a1", "pGuid": "other"}]}),
+                json!({
+                    "Event": [e],
+                    "Alarm": [
+                        {"guid": format!("{guid}:a1"), "pGuid": guid, "messageType": "message",
+                         "measurement": {"before": true, "weeks": 0, "days": 0, "hours": 0, "minutes": 30, "seconds": 0}},
+                        {"guid": "other:a1", "pGuid": "other", "messageType": "message",
+                         "measurement": {"before": true, "weeks": 1, "days": 0, "hours": 0, "minutes": 0, "seconds": 0}},
+                    ],
+                    "Invitee": [
+                        {"guid": format!("{guid}:ada"), "pGuid": guid, "commonName": "Ada Lovelace", "email": "me@icloud.com",
+                         "inviteeStatus": "ACCEPTED", "isOrganizer": true, "isMe": true},
+                        {"guid": format!("{guid}:sam"), "pGuid": guid, "commonName": "", "email": "sam@example.com",
+                         "inviteeStatus": "NEEDS-ACTION", "isOrganizer": false, "role": "REQ-PARTICIPANT"},
+                        {"guid": "other:eve", "pGuid": "other", "commonName": "Eve", "email": "eve@example.com",
+                         "inviteeStatus": "DECLINED", "isOrganizer": false},
+                    ],
+                    "Recurrence": [
+                        {"guid": "standup*MME-RID", "pGuid": "standup", "freq": "weekly", "interval": 1, "weekStart": "MO",
+                         "localizedRecurrenceRuleDisplayString": "Repeats every week"},
+                        {"guid": "other*MME-RID", "pGuid": "other", "freq": "daily", "interval": 1},
+                    ],
+                }),
             ),
             None => (404, json!({})),
         },

@@ -82,6 +82,19 @@ pub trait Provider: Send + Sync {
     /// it starts on).
     fn update(&self, id: &str, change: &EventChange) -> Result<String>;
     fn delete(&self, id: &str) -> Result<()>;
+    /// One event in full, by the ID a listing gave it: an occurrence of a repeating event with that occurrence's
+    /// own start and end.
+    fn event(&self, id: &str) -> Result<EventDetail>;
+    /// Whether `id` is written as one of this account's event IDs are (not a calendar's, not another account's).
+    /// Nothing is read: an event that was deleted still has an ID written so.
+    fn is_event_id(&self, id: &str) -> bool;
+    /// Events overlapping the range that may hold every one of `words`: the provider's own search where it has
+    /// one, which may match more than the title, the location and the notes (`Calendars::search` keeps those that
+    /// do), else every event of the range.
+    fn search(&self, words: &[String], range: &Range) -> Result<Vec<Event>> {
+        let _ = words;
+        self.events(range)
+    }
     /// What this provider can do to a repeating event here.
     fn series_support(&self) -> SeriesSupport {
         SeriesSupport {
@@ -150,6 +163,48 @@ pub fn split_occurrence(local: &str) -> (&str, Option<&str>) {
         }
         _ => (local, None),
     }
+}
+
+/// When the occurrence named by a `~<day>` suffix starts: what `occurrence_suffix` wrote, read back.
+pub fn occurrence_start(day: &str) -> Option<Time> {
+    if day.len() == 8 {
+        return chrono::NaiveDate::parse_from_str(day, "%Y%m%d").ok().map(Time::Date);
+    }
+    chrono::NaiveDateTime::parse_from_str(day, "%Y%m%dT%H%M%SZ")
+        .ok()
+        .map(|t| Time::At(t.and_utc()))
+}
+
+/// An event's span moved to start at `start`, its length kept: an occurrence's own times from its series'. A start
+/// of the other kind (a date for a timed event) moves nothing.
+pub(crate) fn moved_span(span: (Time, Time), start: Time) -> (Time, Time) {
+    match (span.0, span.1, start) {
+        (Time::At(a), Time::At(b), Time::At(n)) => match n.checked_add_signed(b - a) {
+            Some(end) => (Time::At(n), Time::At(end)),
+            None => span,
+        },
+        (Time::Date(a), Time::Date(b), Time::Date(n)) => match n.checked_add_signed(b - a) {
+            Some(end) => (Time::Date(n), Time::Date(end)),
+            None => span,
+        },
+        _ => span,
+    }
+}
+
+/// The longest an event's ID may be to be taken as one.
+const LONGEST_ID: usize = 1024;
+
+/// Whether `id` is written as an event's ID is: an account's name, a colon, and the account's own id for the event,
+/// with no control character in it, `LONGEST_ID` bytes at most, and nothing an option begins with. It is what
+/// `cloud-calendar open <id>` hands the window, as one argument; whether a linked account has such an event is the
+/// account's to say (`Provider::is_event_id`, and then a read).
+pub fn valid_event_id(id: &str) -> bool {
+    id.len() <= LONGEST_ID
+        && !id.starts_with('-')
+        && !id.chars().any(char::is_control)
+        && id
+            .split_once(':')
+            .is_some_and(|(account, own)| valid_name(account) && !own.trim().is_empty())
 }
 
 /// The `~<day>` suffix for an occurrence starting at `start`.
@@ -271,6 +326,58 @@ mod tests {
             occurrence_suffix(&Time::Date(NaiveDate::from_ymd_opt(2026, 10, 9).unwrap())),
             "~20261009"
         );
+    }
+
+    #[test]
+    fn an_occurrence_suffix_reads_back_as_its_start() {
+        let at = Time::At(Utc.with_ymd_and_hms(2026, 10, 9, 9, 0, 0).unwrap());
+        let day = Time::Date(NaiveDate::from_ymd_opt(2026, 10, 9).unwrap());
+        for start in [at, day] {
+            assert_eq!(occurrence_start(&occurrence_suffix(&start)[1..]), Some(start));
+        }
+        assert_eq!(occurrence_start("2026100"), None);
+        assert_eq!(occurrence_start("20261009T0900"), None);
+        // A series' span, moved to the occurrence: the length stays, and a start of the other kind moves nothing.
+        let hour = |h| Time::At(Utc.with_ymd_and_hms(2026, 10, 2, h, 0, 0).unwrap());
+        assert_eq!(
+            moved_span((hour(9), hour(10)), at),
+            (at, Time::At(Utc.with_ymd_and_hms(2026, 10, 9, 10, 0, 0).unwrap()))
+        );
+        assert_eq!(moved_span((hour(9), hour(10)), day), (hour(9), hour(10)));
+    }
+
+    /// What `cloud-calendar open <id>` takes for an event's ID, before any account is asked.
+    #[test]
+    fn event_ids_are_told_from_what_is_not_one() {
+        for id in [
+            "icloud:home/dentist",
+            "icloud:work/1F2E3D4C-0000-4000-8000-000000000000__20261013T080000Z~20261013T080000Z",
+            "google:me@gmail.com/g1",
+            "google:en.usa#holiday@group.v.calendar.google.com/hol1",
+            "google:me@gmail.com/s1_20261012T080000Z~20261012T080000Z",
+            "hey:401@2026-10-14",
+            "hey:500~20261013T060000Z",
+            "work-2:a/b c",
+        ] {
+            assert!(valid_event_id(id), "{id}");
+        }
+        let long = format!("icloud:home/{}", "a".repeat(LONGEST_ID));
+        for id in [
+            "",
+            "dentist",
+            "icloud:",
+            "icloud: ",
+            ":home/dentist",
+            "iCloud:home/dentist",
+            "i cloud:home/dentist",
+            "-icloud:home/dentist",
+            "--help",
+            "icloud:home/den\ntist",
+            "icloud:home/den\u{1b}tist",
+            long.as_str(),
+        ] {
+            assert!(!valid_event_id(id), "{id:?}");
+        }
     }
 
     #[test]

@@ -142,6 +142,16 @@ fn main() {
         }
         return;
     }
+    // Checked before anything is opened, and refused as a mistake in the command, not as a failure of an account.
+    if let Command::Open { id: Some(id) } = &command
+        && let Err(message) = openable(id)
+    {
+        let hint = "event IDs are <account>:<id>, as `cloud-calendar search --ids-only` prints them";
+        fail(
+            mode != Mode::Human,
+            json!({ "code": "usage", "message": message, "hint": hint }),
+        );
+    }
     match run(command) {
         Ok(out) => {
             let mut stdout = std::io::stdout().lock();
@@ -227,7 +237,8 @@ fn need_accounts(c: &Calendars) -> api::Result<()> {
 
 fn run(command: Command) -> api::Result<Out> {
     match command {
-        Command::Open => open_window(),
+        Command::Open { id } => open_window(id.as_deref()),
+        Command::Search(a) => search(a),
         Command::Status => status(),
         Command::Account(a) => account(a),
         Command::Calendars => {
@@ -303,9 +314,25 @@ fn gtk_binary() -> Vec<std::path::PathBuf> {
     candidates
 }
 
+/// Whether `open` may hand `id` to the window: it is written as an event's ID is, and a linked account takes it for
+/// one of its events. Else what to say. No account is asked: an event deleted since is the window's to say.
+fn openable(id: &str) -> Result<(), String> {
+    if !provider::valid_event_id(id) {
+        return Err(format!("`open` takes an event's ID, and {id:?} is not one"));
+    }
+    let calendars = load().map_err(|e| e.message)?.1;
+    if !calendars.is_event_id(id) {
+        return Err(format!(
+            "`open` takes an event's ID, and {id:?} is not an event of a linked account"
+        ));
+    }
+    Ok(())
+}
+
 /// Becomes the desktop app: the CLI links no GTK, so the window is the app's binary, run in this process's place. It
-/// presents the window that is already open, if there is one. It returns only when the app could not be started.
-fn open_window() -> api::Result<Out> {
+/// presents the window that is already open, if there is one, and with an event's ID (which `openable` passed) the
+/// app is given `open <id>`, and shows that event. It returns only when the app could not be started.
+fn open_window(event: Option<&str>) -> api::Result<Out> {
     use std::os::unix::process::CommandExt;
     let candidates = gtk_binary();
     let Some(binary) = candidates.iter().find(|b| b.is_file()) else {
@@ -315,7 +342,11 @@ fn open_window() -> api::Result<Out> {
             format!("the desktop app is not installed (looked for {})", looked.join(", ")),
         ));
     };
-    let error = std::process::Command::new(binary).exec();
+    let mut app = std::process::Command::new(binary);
+    if let Some(id) = event {
+        app.args(["open", id]);
+    }
+    let error = app.exec();
     Err(Error::new(
         ErrorKind::Config,
         format!("could not start the desktop app {}: {error}", binary.display()),
@@ -331,9 +362,122 @@ fn agenda(range: Range, what: String) -> api::Result<Out> {
         format!("{} events in {what}", l.items.len()),
     );
     out.human = render::agenda(&l.items, &range);
-    sources::say(&l.items);
+    sources::say(&l.items, sources::How::Listed);
     out.ids = l.items.iter().map(|e| e.id.clone()).collect();
     out.warnings = l.warnings;
+    Ok(out)
+}
+
+/// The longest window a search reads, in days: ten years.
+const SEARCH_DAYS: i64 = 3660;
+
+fn search(a: SearchArgs) -> api::Result<Out> {
+    if !(1..=500).contains(&a.limit) {
+        return Err(Error::bad_request(format!("--limit must be 1 to 500, not {}", a.limit)));
+    }
+    let words: Vec<String> = a
+        .words
+        .iter()
+        .flat_map(|w| w.split_whitespace())
+        .map(str::to_lowercase)
+        .collect();
+    let today = today();
+    let out_of_range = || Error::bad_request("a year from today is out of range");
+    let since = match &a.since {
+        Some(day) => api::time::parse_date(day, today)?,
+        None => today
+            .checked_sub_months(chrono::Months::new(12))
+            .ok_or_else(out_of_range)?,
+    };
+    let before = match &a.before {
+        Some(day) => api::time::parse_date(day, today)?,
+        None => today
+            .checked_add_months(chrono::Months::new(12))
+            .ok_or_else(out_of_range)?,
+    };
+    let days = (before - since).num_days();
+    if days < 1 {
+        return Err(Error::bad_request(format!(
+            "--since ({since}) must be before --before ({before}); give both to look outside the year back and the year ahead"
+        )));
+    }
+    if days > SEARCH_DAYS {
+        return Err(Error::bad_request(format!(
+            "{since} to {before} is more than ten years; give a shorter --since and --before"
+        )));
+    }
+    let range = Range::days(since, days as u32)?;
+    let (_, c) = load()?;
+    need_accounts(&c)?;
+    let c = match &a.account {
+        Some(account) => c.only(account)?,
+        None => c,
+    };
+    // The calendar asked for, by its ID or its name: named wrongly it is a mistake to say, not no events.
+    let mut warnings = Vec::new();
+    let calendars = match &a.calendar {
+        None => None,
+        Some(wanted) => {
+            let l = c.calendars();
+            let ids: Vec<String> = l
+                .items
+                .iter()
+                .filter(|cal| cal.id == *wanted || cal.name.to_lowercase() == wanted.to_lowercase())
+                .map(|cal| cal.id.clone())
+                .collect();
+            if ids.is_empty() && l.warnings.is_empty() {
+                return Err(Error::new(
+                    ErrorKind::NotFound,
+                    format!("no calendar \"{wanted}\" (see `cloud-calendar calendars`)"),
+                ));
+            }
+            warnings = l.warnings;
+            Some(ids)
+        }
+    };
+    let mut l = c.search(&words, &range, chrono::Utc::now());
+    if let Some(ids) = &calendars {
+        l.items.retain(|e| ids.contains(&e.calendar_id));
+    }
+    for w in l.warnings {
+        if !warnings.contains(&w) {
+            warnings.push(w);
+        }
+    }
+    let found = l.items.len();
+    l.items.truncate(a.limit);
+    let mut summary = if found > l.items.len() {
+        format!("the first {} of {found} events", l.items.len())
+    } else {
+        format!("{found} events")
+    };
+    if !words.is_empty() {
+        summary.push_str(&format!(" with \"{}\"", words.join(" ")));
+    }
+    if let Some(wanted) = &a.calendar {
+        summary.push_str(&format!(" in calendar {wanted}"));
+    }
+    if let Some(account) = &a.account {
+        summary.push_str(&format!(" of {account}"));
+    }
+    summary.push_str(&format!(" from {since} to {before}"));
+    if a.since.is_none() && a.before.is_none() {
+        summary.push_str(" (one year back to one year ahead)");
+    }
+    let mut unsearched: Vec<&str> = Vec::new();
+    for w in &warnings {
+        if !unsearched.contains(&w.account.as_str()) {
+            unsearched.push(&w.account);
+        }
+    }
+    if !unsearched.is_empty() {
+        summary.push_str(&format!("; not searched: {}", unsearched.join(", ")));
+    }
+    let mut out = Out::new(serde_json::to_value(&l.items).unwrap_or_default(), summary);
+    out.human = format!("{}{}", render::found(&l.items), out.summary);
+    sources::say(&l.items, sources::How::Listed);
+    out.ids = l.items.iter().map(|e| e.id.clone()).collect();
+    out.warnings = warnings;
     Ok(out)
 }
 
@@ -454,6 +598,20 @@ fn event(e: EventCommand) -> api::Result<Out> {
     need_accounts(&c)?;
     let today = today();
     match e {
+        EventCommand::Show { id } => {
+            let shown = c.event(&id)?;
+            let mut out = Out::new(
+                serde_json::to_value(&shown).unwrap_or_default(),
+                format!(
+                    "\"{}\" ({} – {})",
+                    shown.event.title, shown.event.start, shown.event.end
+                ),
+            );
+            out.human = render::event(&shown);
+            sources::say([&shown.event], sources::How::Read);
+            out.ids = vec![shown.event.id];
+            Ok(out)
+        }
         EventCommand::Add(a) => {
             let start = api::time::parse_time(&a.start, today)?;
             let end = match (&a.end, &a.length) {

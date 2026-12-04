@@ -31,7 +31,8 @@
 //!
 //! IDs: a calendar is `google:<calendarId>`, an event `google:<calendarId>/<eventId>`; listings
 //! expand repeating events (`singleEvents`), and an occurrence's edits and deletes go to its series
-//! (`recurringEventId`). Only calendars shown in Google Calendar are read: `selected` true (Google
+//! (`recurringEventId`). One event in full is `events get` (an occurrence's rule from its series, the calendar's
+//! default reminders from the calendar list); a search is `events list` with `q`, Google's own free-text search. Only calendars shown in Google Calendar are read: `selected` true (Google
 //! omits it for a hidden calendar).
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -592,7 +593,46 @@ impl Google {
         })
     }
 
-    fn calendar_events(&self, cal: &Calendar, range: &Range) -> Result<Vec<Event>> {
+    /// A Google event of calendar `cal` as cloud-calendar's, or None for one that was cancelled or has no times. Its
+    /// ID is `id` when given (the one it was asked for by), else the one a listing gives it.
+    fn to_event(&self, cal: &Calendar, e: &Value, id: Option<&str>) -> Option<Event> {
+        if e["status"] == "cancelled" {
+            return None;
+        }
+        let (start, end) = (parse_when(&e["start"])?, parse_when(&e["end"])?);
+        let recurring = e["recurringEventId"].as_str().is_some_and(|r| !r.is_empty())
+            || e["recurrence"].as_array().is_some_and(|rules| !rules.is_empty());
+        let id = match id {
+            Some(id) => id.to_string(),
+            None => {
+                let suffix = if recurring {
+                    provider::occurrence_suffix(&start)
+                } else {
+                    String::new()
+                };
+                format!("{}/{}{suffix}", cal.id, text(&e["id"]))
+            }
+        };
+        let title = text(&e["summary"]);
+        Some(Event {
+            id,
+            account: self.name.clone(),
+            calendar_id: cal.id.clone(),
+            calendar: cal.name.clone(),
+            color: cal.color.clone(),
+            title: if title.is_empty() { "(no title)".into() } else { title },
+            all_day: start.is_date(),
+            start,
+            end,
+            location: nonblank(e["location"].as_str().map(str::to_string)),
+            notes: nonblank(e["description"].as_str().map(str::to_string)),
+            recurring,
+        })
+    }
+
+    /// A calendar's events overlapping the range, repeating ones as their occurrences; with `q`, those Google's own
+    /// search finds for it (`events.list`'s `q`: free text over the summary, description, location and the people).
+    fn calendar_events(&self, cal: &Calendar, range: &Range, q: Option<&str>) -> Result<Vec<Event>> {
         let cal_id = provider::local_id(&self.name, "Google", &cal.id)?;
         let mut out = Vec::new();
         let mut token: Option<String> = None;
@@ -605,46 +645,41 @@ impl Google {
                 "orderBy": "startTime",
                 "maxResults": 2500,
             });
+            if let Some(q) = q {
+                params["q"] = json!(q);
+            }
             if let Some(t) = &token {
                 params["pageToken"] = json!(t);
             }
             let page = self.call("events", "list", params, None)?;
-            for e in page["items"].as_array().into_iter().flatten() {
-                if e["status"] == "cancelled" {
-                    continue;
-                }
-                let (Some(start), Some(end)) = (parse_when(&e["start"]), parse_when(&e["end"])) else {
-                    continue;
-                };
-                if !range.overlaps(&start, &end) {
-                    continue;
-                }
-                let recurring = e["recurringEventId"].as_str().is_some_and(|r| !r.is_empty());
-                let suffix = if recurring {
-                    provider::occurrence_suffix(&start)
-                } else {
-                    String::new()
-                };
-                let title = text(&e["summary"]);
-                out.push(Event {
-                    id: format!("{}:{cal_id}/{}{suffix}", self.name, text(&e["id"])),
-                    account: self.name.clone(),
-                    calendar_id: cal.id.clone(),
-                    calendar: cal.name.clone(),
-                    color: cal.color.clone(),
-                    title: if title.is_empty() { "(no title)".into() } else { title },
-                    all_day: start.is_date(),
-                    start,
-                    end,
-                    location: nonblank(e["location"].as_str().map(str::to_string)),
-                    notes: nonblank(e["description"].as_str().map(str::to_string)),
-                    recurring,
-                });
-            }
+            out.extend(
+                page["items"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|e| self.to_event(cal, e, None))
+                    .filter(|e| range.overlaps(&e.start, &e.end)),
+            );
             token = nonblank(page["nextPageToken"].as_str().map(str::to_string));
             if token.is_none() {
                 break;
             }
+        }
+        Ok(out)
+    }
+
+    /// The events of every calendar shown in Google Calendar, over the range (see `calendar_events`).
+    fn shown_events(&self, range: &Range, q: Option<&str>) -> Result<Vec<Event>> {
+        let list = self.calendar_list()?;
+        let cals: Vec<Calendar> = list
+            .iter()
+            .filter(|c| c["selected"] == json!(true))
+            .filter_map(|c| self.to_calendar(c))
+            .collect();
+        let results = crate::concurrency::map(&cals, |c| self.calendar_events(c, range, q));
+        let mut out = Vec::new();
+        for r in results {
+            out.extend(r.unwrap_or_else(|_| Err(self.fail(ErrorKind::AccountUnavailable, "failed unexpectedly")))?);
         }
         Ok(out)
     }
@@ -719,18 +754,102 @@ impl Provider for Google {
     }
 
     fn events(&self, range: &Range) -> Result<Vec<Event>> {
-        let list = self.calendar_list()?;
-        let cals: Vec<Calendar> = list
-            .iter()
-            .filter(|c| c["selected"] == json!(true))
-            .filter_map(|c| self.to_calendar(c))
+        self.shown_events(range, None)
+    }
+
+    fn search(&self, words: &[String], range: &Range) -> Result<Vec<Event>> {
+        let q = words.join(" ");
+        self.shown_events(range, Some(q.trim()).filter(|q| !q.is_empty()))
+    }
+
+    fn is_event_id(&self, id: &str) -> bool {
+        self.event_ref(id).is_ok()
+    }
+
+    fn event(&self, id: &str) -> Result<EventDetail> {
+        let (cal_id, ev, _) = self.event_ref(id)?;
+        let e = self.call("events", "get", json!({ "calendarId": cal_id, "eventId": ev }), None)?;
+        // Its calendar's name and colour, and the reminders the calendar gives an event that has none of its own.
+        let entry = self
+            .calendar_list()?
+            .into_iter()
+            .find(|c| c["id"].as_str() == Some(cal_id));
+        let cal = entry
+            .as_ref()
+            .and_then(|c| self.to_calendar(c))
+            .unwrap_or_else(|| Calendar {
+                id: format!("{}:{cal_id}", self.name),
+                account: self.name.clone(),
+                name: cal_id.to_string(),
+                color: None,
+                writable: false,
+            });
+        let event = self
+            .to_event(&cal, &e, Some(id))
+            .ok_or_else(|| self.fail(ErrorKind::NotFound, format!("no such event {id} (deleted?)")))?;
+        // An occurrence carries no rule: its series does.
+        let series = text(&e["recurringEventId"]);
+        let rules = if e["recurrence"].is_array() || series.is_empty() {
+            e["recurrence"].clone()
+        } else {
+            self.call(
+                "events",
+                "get",
+                json!({ "calendarId": cal_id, "eventId": series }),
+                None,
+            )
+            .map(|master| master["recurrence"].clone())
+            .unwrap_or(Value::Null)
+        };
+        let repeat = rules
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|rule| rule.trim().trim_start_matches("RRULE:").to_string())
+            .filter(|rule| !rule.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let attendees = e["attendees"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|a| Attendee {
+                name: nonblank(a["displayName"].as_str().map(str::to_string)),
+                email: nonblank(a["email"].as_str().map(str::to_string)),
+                answer: answer(a["responseStatus"].as_str().unwrap_or_default()),
+                organizer: a["organizer"] == json!(true),
+            })
             .collect();
-        let results = crate::concurrency::map(&cals, |c| self.calendar_events(c, range));
-        let mut out = Vec::new();
-        for r in results {
-            out.extend(r.unwrap_or_else(|_| Err(self.fail(ErrorKind::AccountUnavailable, "failed unexpectedly")))?);
-        }
-        Ok(out)
+        let reminders = if e["reminders"]["useDefault"] == json!(true) {
+            // The calendar's own apply to timed events alone.
+            entry
+                .as_ref()
+                .filter(|_| !event.all_day)
+                .map(|c| c["defaultReminders"].clone())
+                .unwrap_or(Value::Null)
+        } else {
+            e["reminders"]["overrides"].clone()
+        };
+        let alarms = reminders
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| {
+                Some(Alarm {
+                    minutes_before: r["minutes"].as_i64()?,
+                    how: nonblank(r["method"].as_str().map(str::to_string)),
+                })
+            })
+            .collect();
+        Ok(EventDetail {
+            event,
+            repeat: nonblank(Some(repeat)),
+            attendees,
+            alarms,
+            link: nonblank(e["htmlLink"].as_str().map(str::to_string)),
+            meeting_link: nonblank(e["hangoutLink"].as_str().map(str::to_string)),
+        })
     }
 
     fn create(&self, event: &NewEvent) -> Result<String> {

@@ -1,0 +1,58 @@
+# `cloud-calendar open <event id>`, which is how a card in Ghost's bar opens its event: the window starts on the event's
+# week, not on today's, with the event open as a click on it opens it. dev/qa.sh starts the app with `open` and the ID
+# for the `@open` line (bin/check runs all).
+@open google:me@gmail.com/g1
+{"do":"wait","role":"label","name":"12 Oct – 18 Oct 2026"}
+{"do":"wait","role":"window","name":"Event","visible":true}
+{"do":"wait","role":"text-box","name":"Title","text":"Design review"}
+{"do":"wait","role":"text-box","name":"Start date","text":"2026-10-13"}
+{"do":"key","keys":"Escape"}
+{"do":"wait","role":"window","name":"Event","visible":false}
+{"do":"wait","role":"button","name":"Design review · Me (google)","visible":true}
+{"do":"wait","role":"button","name":"Gym · Personal (hey)","visible":true}
+
+# The window is the usual one from there: t goes to today's week, where the stand-ins have nothing.
+{"do":"key","keys":"t"}
+{"do":"wait","role":"label","name":"12 Oct – 18 Oct 2026","visible":false}
+
+# A launch with an ID while the window is open reaches it as the application's action, which is what this is: the
+# window moves to that event. One occurrence of a repeating HEY event opens as that occurrence, with what the editor
+# says of a series; a search that was typed is cleared, so the event's week is shown whole.
+{"do":"type","role":"search-box","name":"Search this period · ~ meaning","text":"lunch"}
+{"do":"action","name":"app.show-event","parameter":"'hey:500~20261013T060000Z'"}
+{"do":"wait","role":"label","name":"12 Oct – 18 Oct 2026"}
+{"do":"wait","role":"window","name":"Event","visible":true}
+{"do":"wait","role":"text-box","name":"Title","text":"Gym"}
+{"do":"wait","role":"text-box","name":"Start date","text":"2026-10-13"}
+{"do":"wait","role":"button","name":"Design review · Me (google)","visible":true}
+
+# With the editor open, which may hold work, another event moves the week behind it and opens nothing more: the editor
+# is still the one of before, and Escape leaves no other.
+{"do":"action","name":"app.show-event","parameter":"'google:me@gmail.com/g2'"}
+{"do":"wait","role":"label","name":"16 Nov – 22 Nov 2026"}
+{"do":"wait","role":"text-box","name":"Title","text":"Gym"}
+{"do":"key","keys":"Escape"}
+{"do":"wait","role":"window","name":"Event","visible":false}
+{"do":"wait","role":"button","name":"Retro · Me (google)","visible":true}
+# Asked for again with nothing in the way, it opens, with what only the event's own read has of it at hand.
+{"do":"action","name":"app.show-event","parameter":"'google:me@gmail.com/g2'"}
+{"do":"wait","role":"window","name":"Event","visible":true}
+{"do":"wait","role":"text-box","name":"Title","text":"Retro"}
+{"do":"wait","role":"text-box","name":"Location","text":"Room 4"}
+{"do":"key","keys":"Escape"}
+{"do":"wait","role":"window","name":"Event","visible":false}
+
+# An event that is not there is said, and the window stays where it was. What is not written as an event's ID does
+# nothing at all.
+{"do":"action","name":"app.show-event","parameter":"'google:me@gmail.com/nope'"}
+{"do":"wait","toasts":["Couldn't open that event: Google: Not Found"]}
+{"do":"wait","role":"label","name":"16 Nov – 22 Nov 2026"}
+{"do":"wait","role":"window","name":"Event","visible":false}
+{"do":"action","name":"app.show-event","parameter":"'not an id'"}
+{"do":"wait","role":"label","name":"16 Nov – 22 Nov 2026"}
+{"do":"quit"}
+# Each event was read once for each time it was asked for, and nothing was written to the account.
+@gws 1 events	get.*"eventId":"g1"
+@gws 2 events	get.*"eventId":"g2"
+@gws 1 events	get.*"eventId":"nope"
+@gws 0 events	(insert|patch|delete)

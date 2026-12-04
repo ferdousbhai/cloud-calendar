@@ -23,17 +23,20 @@
 //! - Changing: the same URL with `methodOverride=PUT&ifMatch=<etag>` and the whole event. Source:
 //!   ElyaConrad/iCloud-API `resources/apps/Calendar.js` `changeEvent`/`__event` (commit c284671,
 //!   2017); no newer client does it, so this is the least established call here.
+//! - One event in full is the same `eventdetail`: beside `Event` it answers `Invitee` (`commonName`, `email`,
+//!   `inviteeStatus`, `isOrganizer`), `Alarm` (`measurement`) and `Recurrence`, each naming its event in `pGuid`; a
+//!   rule names its series, and the event names the rule in `recurrence`. A repeating event is listed as its
+//!   occurrences, each with a guid of its own (`<series guid>__<start>`), which `eventdetail` reads too (seen in
+//!   answers of 2026-12-04; timlaing/pyicloud for the alarm's and the invitee's fields).
 //! - Dates are `[YYYYMMDD, year, month, day, hour, minute, n]`; `n` is minutes since midnight on
 //!   a start, and not to be trusted on a returned end (ai-ecoverse notes), so only the first six
 //!   are read. A timed event's wall-clock times are in its `tz` (timlaing/pyicloud:
 //!   "Apple sends wall-clock time with the zone carried separately on the event"); an all-day
 //!   event has `tz` null and an exclusive end date, `duration` = days × 1440 (ai-ecoverse notes).
 //!
-//! Not established from any source, so not relied on: whether `/ca/events` lists every
-//! occurrence of a repeating event or only its first (events with a `recurrence` are marked
-//! repeating and shown as listed), and how a whole series is changed or deleted (`/this` and
-//! `/future` exist per ElyaConrad, but not "the whole series"), so repeating iCloud events are
-//! read-only here.
+//! Not established from any source, so not relied on: how a whole series is changed or deleted
+//! (`/this` and `/future` exist per ElyaConrad, but not "the whole series"), so repeating iCloud
+//! events are read-only here.
 //!
 //! IDs: a calendar is `icloud:<pGuid>`, an event `icloud:<pGuid>/<guid>`.
 
@@ -240,6 +243,53 @@ fn span_fields(start: &Time, end: &Time, local: &(String, Tz)) -> serde_json::Ma
     m
 }
 
+/// An alarm of `/ca/eventdetail`: its `measurement` is how long before (`before` true) or after the event it goes
+/// off, in weeks, days, hours, minutes and seconds (timlaing/pyicloud `AlarmMeasurement`).
+fn alarm_of(alarm: &Value) -> Option<Alarm> {
+    let m = alarm["measurement"].as_object()?;
+    let n = |k: &str| m.get(k).and_then(Value::as_i64).unwrap_or(0);
+    let minutes = n("weeks") * 10_080 + n("days") * 1_440 + n("hours") * 60 + n("minutes") + n("seconds") / 60;
+    Some(Alarm {
+        minutes_before: if m.get("before") == Some(&json!(false)) {
+            -minutes
+        } else {
+            minutes
+        },
+        how: alarm["messageType"]
+            .as_str()
+            .map(str::trim)
+            .filter(|how| !how.is_empty())
+            .map(str::to_string),
+    })
+}
+
+/// How an event repeats, from a rule of `/ca/eventdetail`'s `Recurrence`: Apple's own words for it
+/// (`localizedRecurrenceRuleDisplayString`: "Repeats every 2 weeks", in the `lang` asked for), which say all of it;
+/// without them an iCalendar rule of what is read here, its `freq`, `interval` (above one), `count` and `until` (a
+/// date array). Seen in an answer of 2026-12-04: `guid`, `pGuid`, `freq`, `interval`, `weekStart`,
+/// `recurrenceMasterStartDate` and the words; `count` and `until` are ElyaConrad/iCloud-API's.
+fn rule_text(rule: &Value) -> Option<String> {
+    let words = rule["localizedRecurrenceRuleDisplayString"]
+        .as_str()
+        .map(str::trim)
+        .filter(|words| !words.is_empty());
+    if let Some(words) = words {
+        return Some(words.to_string());
+    }
+    let freq = rule["freq"].as_str().map(str::trim).filter(|f| !f.is_empty())?;
+    let mut parts = vec![format!("FREQ={}", freq.to_uppercase())];
+    if let Some(n) = rule["interval"].as_i64().filter(|n| *n > 1) {
+        parts.push(format!("INTERVAL={n}"));
+    }
+    if let Some(n) = rule["count"].as_i64().filter(|n| *n > 0) {
+        parts.push(format!("COUNT={n}"));
+    }
+    if let Some(until) = read_apple_date(&rule["until"]) {
+        parts.push(format!("UNTIL={}", until.format("%Y%m%d")));
+    }
+    Some(parts.join(";"))
+}
+
 fn upper_uuid() -> std::io::Result<String> {
     // A version-4 GUID from the kernel's random bytes, upper-case like Apple's own.
     let mut b = [0u8; 16];
@@ -370,17 +420,14 @@ impl ICloud {
 
     /// `(pGuid, guid)` of an event ID, refusing occurrences of a repeating event.
     fn event_ref<'a>(&self, id: &'a str, action: &str) -> Result<(&'a str, &'a str)> {
-        let local = provider::local_id(&self.name, "iCloud", id)?;
-        let (base, occurrence) = provider::split_occurrence(local);
+        let (pguid, guid, occurrence) = self.event_parts(id)?;
         if occurrence.is_some() {
             return Err(self.fail(
                 ErrorKind::BadRequest,
                 format!("this is a repeating event, which Cloud Calendar can't {action} on iCloud yet: icloud.com's way of changing a whole series isn't established; use the Calendar app or icloud.com"),
             ));
         }
-        base.split_once('/')
-            .filter(|(p, g)| !p.is_empty() && !g.is_empty())
-            .ok_or_else(|| self.fail(ErrorKind::NotFound, format!("{id} isn't an iCloud event ID")))
+        Ok((pguid, guid))
     }
 
     fn ctag(&self, pguid: &str) -> Result<Value> {
@@ -398,8 +445,8 @@ impl ICloud {
         Ok(c["ctag"].clone())
     }
 
-    /// The event as `/ca/eventdetail` has it, with its etag.
-    fn detail(&self, pguid: &str, guid: &str) -> Result<(Value, Value, String)> {
+    /// The event as `/ca/eventdetail` has it, and the whole answer (its alarms, invitees and rule beside it).
+    fn read(&self, pguid: &str, guid: &str) -> Result<(Value, Value)> {
         let (zone, _) = zone()?;
         let data = self.get(
             &format!("eventdetail/{pguid}/{guid}"),
@@ -409,12 +456,28 @@ impl ICloud {
             .get(0)
             .cloned()
             .ok_or_else(|| self.fail(ErrorKind::NotFound, "no such event (deleted elsewhere?)"))?;
+        Ok((event, data))
+    }
+
+    /// `read`, with the etag a write needs.
+    fn detail(&self, pguid: &str, guid: &str) -> Result<(Value, Value, String)> {
+        let (event, data) = self.read(pguid, guid)?;
         let etag = event["etag"]
             .as_str()
             .filter(|e| !e.is_empty())
             .ok_or_else(|| self.fail(ErrorKind::AccountUnavailable, "the event came without an etag"))?
             .to_string();
         Ok((event, data, etag))
+    }
+
+    /// `(pGuid, guid, the occurrence's day)` of an event ID.
+    fn event_parts<'a>(&self, id: &'a str) -> Result<(&'a str, &'a str, Option<&'a str>)> {
+        let local = provider::local_id(&self.name, "iCloud", id)?;
+        let (base, occurrence) = provider::split_occurrence(local);
+        base.split_once('/')
+            .filter(|(p, g)| !p.is_empty() && !g.is_empty())
+            .map(|(p, g)| (p, g, occurrence))
+            .ok_or_else(|| self.fail(ErrorKind::NotFound, format!("{id} isn't an iCloud event ID")))
     }
 
     pub fn sign_in(&self) -> Result<()> {
@@ -512,6 +575,96 @@ impl Provider for ICloud {
             });
         }
         Ok(out)
+    }
+
+    fn is_event_id(&self, id: &str) -> bool {
+        self.event_parts(id).is_ok()
+    }
+
+    fn event(&self, id: &str) -> Result<EventDetail> {
+        let (pguid, guid, occurrence) = self.event_parts(id)?;
+        let (_, tz) = zone()?;
+        let (e, data) = self.read(pguid, guid)?;
+        let mut span = event_span(&e, &tz)?;
+        // What came back may be the series as it began: the occurrence asked for starts when its ID says.
+        if let Some(start) = occurrence.and_then(provider::occurrence_start) {
+            span = provider::moved_span(span, start);
+        }
+        let cal_id = format!("{}:{pguid}", self.name);
+        // The calendar's name is a second read; without it the event is shown under the calendar's own id.
+        let cal = self
+            .calendars()
+            .ok()
+            .and_then(|list| list.into_iter().find(|c| c.id == cal_id));
+        let field = |k: &str| {
+            e[k].as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        };
+        // The answer's alarms, invitees and rules are every event's it names; this event's carry its guid.
+        let mine = |k: &str| {
+            data[k]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|x| x["pGuid"].as_str() == Some(guid))
+                .cloned()
+                .collect::<Vec<Value>>()
+        };
+        // A rule is its series': the event names it (`recurrence`), and an occurrence has a guid of its own.
+        let rules = data["Recurrence"].as_array().cloned().unwrap_or_default();
+        let rule = rules
+            .iter()
+            .find(|r| r["guid"].is_string() && r["guid"] == e["recurrence"])
+            .or_else(|| rules.iter().find(|r| r["pGuid"].as_str() == Some(guid)))
+            .and_then(rule_text);
+        let recurring = occurrence.is_some()
+            || rule.is_some()
+            || e["recurrence"].as_str().is_some_and(|r| !r.is_empty())
+            || e["recurrenceMaster"] == json!(true);
+        let attendees = mine("Invitee")
+            .iter()
+            .map(|i| Attendee {
+                name: i["commonName"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty())
+                    .map(str::to_string),
+                email: i["email"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|a| !a.is_empty())
+                    .map(str::to_string),
+                answer: answer(i["inviteeStatus"].as_str().unwrap_or_default()),
+                organizer: i["isOrganizer"] == json!(true),
+            })
+            .collect();
+        let alarms = mine("Alarm").iter().filter_map(alarm_of).collect();
+        Ok(EventDetail {
+            event: Event {
+                id: id.to_string(),
+                account: self.name.clone(),
+                calendar_id: cal_id,
+                calendar: cal
+                    .as_ref()
+                    .map(|c| c.name.clone())
+                    .unwrap_or_else(|| pguid.to_string()),
+                color: cal.and_then(|c| c.color),
+                title: field("title").unwrap_or_else(|| "(no title)".into()),
+                all_day: span.0.is_date(),
+                start: span.0,
+                end: span.1,
+                location: field("location"),
+                notes: field("description"),
+                recurring,
+            },
+            repeat: rule,
+            attendees,
+            alarms,
+            link: field("url"),
+            meeting_link: None,
+        })
     }
 
     fn create(&self, event: &NewEvent) -> Result<String> {
@@ -643,6 +796,34 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_rule_is_said_in_apples_words_or_else_as_an_icalendar_rule() {
+        let rule = json!({"freq": "weekly", "interval": 2, "weekStart": "MO", "localizedRecurrenceRuleDisplayString": "Repeats every 2 weeks"});
+        assert_eq!(rule_text(&rule).as_deref(), Some("Repeats every 2 weeks"));
+        let rule = json!({"freq": "weekly", "interval": 2, "count": 10, "until": [20270101, 2027, 1, 1, 0, 0, 0]});
+        assert_eq!(
+            rule_text(&rule).as_deref(),
+            Some("FREQ=WEEKLY;INTERVAL=2;COUNT=10;UNTIL=20270101")
+        );
+        assert_eq!(
+            rule_text(&json!({"freq": "daily", "interval": 1})).as_deref(),
+            Some("FREQ=DAILY")
+        );
+        assert_eq!(rule_text(&json!({"interval": 2})), None);
+    }
+
+    #[test]
+    fn an_alarm_goes_off_so_many_minutes_before_or_after() {
+        let alarm = |before: bool, days: i64, minutes: i64| {
+            alarm_of(&json!({"messageType": "message", "measurement": {"before": before, "weeks": 0, "days": days, "hours": 1, "minutes": minutes, "seconds": 0}}))
+                .map(|a| a.minutes_before)
+        };
+        assert_eq!(alarm(true, 0, 30), Some(90));
+        assert_eq!(alarm(true, 1, 0), Some(1500));
+        assert_eq!(alarm(false, 0, 0), Some(-60));
+        assert_eq!(alarm_of(&json!({"guid": "a"})), None);
+    }
 
     #[test]
     fn new_event_guids_are_random_v4() {

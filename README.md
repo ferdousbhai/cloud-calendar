@@ -150,7 +150,8 @@ cloud-calendar account remove google --yes
 
 ## Use it
 
-Open **Cloud Calendar** from the app launcher, or run `cloud-calendar open`. Click an event to change or delete it, or a day's
+Open **Cloud Calendar** from the app launcher, or run `cloud-calendar open`. `cloud-calendar open <event id>` opens it
+at one event: the window (the one already open, if there is one) moves to the event's week and opens the event. Click an event to change or delete it, or a day's
 heading to add an event on that day. A deleted event can be brought back with **Undo** for a few
 seconds; closing the editor with changes that were not saved asks first.
 
@@ -198,6 +199,10 @@ cloud-calendar today
 cloud-calendar week                    # this week, Monday to Sunday; or `week 2026-10-20`
 cloud-calendar agenda --from tomorrow --days 14   # 1 to 366 days
 cloud-calendar calendars               # calendar IDs, and which are read-only
+cloud-calendar search dentist          # every account, a year back to a year ahead; what is ahead first
+cloud-calendar search lunch sam --since 2026-01-01 --before 2026-07-01 --calendar Work --limit 50
+cloud-calendar event show <id>         # one event in full: repeat rule, attendees and answers, alarms, link
+cloud-calendar open <id>               # the same event in the window
 
 cloud-calendar event add --calendar icloud:home --title "Dentist" \
   --start "2026-10-14 09:00" --length 45m --location "Main St"
@@ -212,6 +217,16 @@ A date alone (`2026-10-20`) means all-day, and an all-day `--end` is exclusive: 
 `tomorrow 15:00`, `14:00` (today), or RFC 3339. For a Google repeating event, changing or deleting
 one occurrence changes the whole series; its time can only change in Google. A HEY repeating event
 can be deleted (the whole series) but not changed here: change it in HEY.
+
+`search` finds the events that have every word given in their title, location or notes, whatever the
+case, in every account (`--account`, `--calendar` by ID or name, narrow it). It looks from a year back
+to a year ahead unless `--since` and `--before` (the day after the last) say otherwise, shows the
+first 20 (`--limit`, up to 500), what is still ahead first and then the past, the latest first, and
+its summary says what it looked through. Google is asked through its own search, which matches
+whole words (`dent` does not find "Dentist" there); iCloud and HEY have none, so their events of the
+window are read and matched here, one read a week for HEY. An account that could not be searched is
+named in the summary and in the warnings. `event show <id>` takes the ID any listing prints, one
+occurrence of a repeating event included, and shows that occurrence's own times.
 
 ### For agents
 
@@ -230,7 +245,10 @@ Piped output is a JSON envelope:
 `--quiet` prints only `data`, `--ids-only` one ID per line, `--count` the number of results, and
 `--styled` forces text. Each event has `id`, `account`, `calendar_id`, `calendar`, `title`, `start`,
 `end` (local RFC 3339, or `YYYY-MM-DD` for all-day with an exclusive end), `all_day`, `location`,
-`notes` and `recurring`. An account that failed shows up in `meta.warnings` (`account`, `code`,
+`notes` and `recurring`. `event show` adds `repeat` (how it repeats: an iCalendar rule from Google,
+iCloud's and HEY's own words), `attendees` (`name`, `email`, `answer`: `accepted`, `declined`,
+`tentative` or `pending`, and `organizer`), `alarms` (`minutes_before`, `how`), `link` and
+`meeting_link`. An account that failed shows up in `meta.warnings` (`account`, `code`,
 `message`) and doesn't fail the command. The command exits 0 when it succeeded and 1 when it
 failed, as Omarchy's commands do. A failure writes `{"ok": false, "error": {"code", "message"}}` to
 stderr (as text, `error: …`) and nothing to stdout, so stdout only ever carries results. `code` tells

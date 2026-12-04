@@ -18,6 +18,7 @@
   "Close the editor or Accounts": "Close the editor or Accounts",
   "Close the window": "Close the window",
   "Couldn't delete “{}”: {}": "Couldn't delete “{}”: {}",
+  "Couldn't open that event: {}": "Couldn't open that event: {}",
   "Delete": "Delete",
   "Delete every occurrence?": "Delete every occurrence?",
   "Delete series": "Delete series",

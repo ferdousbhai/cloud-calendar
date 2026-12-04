@@ -25,26 +25,45 @@ case "${FAKE_GWS_MODE:-ok}" in
 esac
 params=""
 for ((i=1; i<=$#; i++)); do [[ "${!i}" == "--params" ]] && { j=$((i+1)); params="${!j}"; }; done
+retro='{"id":"g2","status":"confirmed","summary":"Retro","location":"Room 4","description":"What went well","start":{"dateTime":"2026-11-17T10:00:00Z"},"end":{"dateTime":"2026-11-17T11:00:00Z"}}'
 case "$2 $3" in
   "calendarList list")
-    echo '{"items":[{"id":"me@gmail.com","summary":"me@gmail.com","summaryOverride":"Me","backgroundColor":"#16a765","accessRole":"owner","primary":true,"selected":true},
+    echo '{"items":[{"id":"me@gmail.com","summary":"me@gmail.com","summaryOverride":"Me","backgroundColor":"#16a765","accessRole":"owner","primary":true,"selected":true,"defaultReminders":[{"method":"popup","minutes":30}]},
                     {"id":"hidden@group.calendar.google.com","summary":"Hidden","accessRole":"owner"},
                     {"id":"en.usa#holiday@group.v.calendar.google.com","summary":"Holidays","accessRole":"reader","selected":true}]}' ;;
   "events list")
+    # With `q`, Google's own search: an event is found when each word is a whole word of its summary, description,
+    # location or the people invited ("Sara" is invited to the design review).
+    q=$(sed -n 's/.*"q":"\([^"]*\)".*/\1/p' <<< "$params")
+    found() { local w; for w in $q; do grep -qiw -- "$w" <<< "$1" || return 1; done; }
+    items=()
     if [[ "$params" == *'"me@gmail.com"'* ]]; then
-      echo '{"items":[{"id":"g1","status":"confirmed","summary":"Design review","start":{"dateTime":"2026-10-13T16:00:00+02:00"},"end":{"dateTime":"2026-10-13T17:00:00+02:00"}},
-                      {"id":"s1_20261012T080000Z","recurringEventId":"s1","summary":"Standup","start":{"dateTime":"2026-10-12T08:00:00Z"},"end":{"dateTime":"2026-10-12T08:15:00Z"}},
-                      {"id":"gone","status":"cancelled"}]}'
+      found "Design review Sara" && items+=('{"id":"g1","status":"confirmed","summary":"Design review","start":{"dateTime":"2026-10-13T16:00:00+02:00"},"end":{"dateTime":"2026-10-13T17:00:00+02:00"}}')
+      found "Standup" && items+=('{"id":"s1_20261012T080000Z","recurringEventId":"s1","summary":"Standup","start":{"dateTime":"2026-10-12T08:00:00Z"},"end":{"dateTime":"2026-10-12T08:15:00Z"}}')
+      # Five weeks after the others, past any two weeks a script pages to: only a wide window or its own ID finds it.
+      found "Retro Room 4 What went well" && items+=("$retro")
+      items+=('{"id":"gone","status":"cancelled"}')
     elif [[ "$params" == *hidden* ]]; then
-      echo '{"items":[{"id":"h1","summary":"Should not show","start":{"date":"2026-10-13"},"end":{"date":"2026-10-14"}}]}'
+      found "Should not show" && items+=('{"id":"h1","summary":"Should not show","start":{"date":"2026-10-13"},"end":{"date":"2026-10-14"}}')
     else
-      echo '{"items":[{"id":"hol1","summary":"Columbus Day","start":{"date":"2026-10-12"},"end":{"date":"2026-10-13"}}]}'
-    fi ;;
+      found "Columbus Day" && items+=('{"id":"hol1","summary":"Columbus Day","start":{"date":"2026-10-12"},"end":{"date":"2026-10-13"}}')
+    fi
+    (IFS=,; printf '{"items":[%s]}\n' "${items[*]}") ;;
   "events get")
-    if [[ "$params" == *s1_* ]]; then
-      echo '{"id":"s1_20261012T080000Z","recurringEventId":"s1","start":{"dateTime":"2026-10-12T08:00:00Z"},"end":{"dateTime":"2026-10-12T08:15:00Z"}}'
+    if [[ "$params" == *'"eventId":"nope"'* ]]; then
+      echo '{"error":{"code":404,"message":"Not Found"}}'; exit 1
+    elif [[ "$params" == *'"eventId":"g2"'* ]]; then
+      echo "$retro"
+    elif [[ "$params" == *'"eventId":"s1"'* ]]; then
+      # The series: it alone carries the rule.
+      echo '{"id":"s1","summary":"Standup","recurrence":["RRULE:FREQ=WEEKLY;BYDAY=MO"],"start":{"dateTime":"2026-10-05T08:00:00Z"},"end":{"dateTime":"2026-10-05T08:15:00Z"}}'
+    elif [[ "$params" == *s1_* ]]; then
+      echo '{"id":"s1_20261012T080000Z","recurringEventId":"s1","summary":"Standup","start":{"dateTime":"2026-10-12T08:00:00Z"},"end":{"dateTime":"2026-10-12T08:15:00Z"},"reminders":{"useDefault":true},"htmlLink":"https://www.google.com/calendar/event?eid=s1"}'
     else
-      echo '{"id":"g1","start":{"dateTime":"2026-10-13T14:00:00Z"},"end":{"dateTime":"2026-10-13T15:00:00Z"}}'
+      echo '{"id":"g1","summary":"Design review","start":{"dateTime":"2026-10-13T14:00:00Z"},"end":{"dateTime":"2026-10-13T15:00:00Z"},
+             "attendees":[{"email":"me@gmail.com","organizer":true,"self":true,"responseStatus":"accepted"},{"email":"sara@example.com","displayName":"Sara","responseStatus":"needsAction"},{"email":"tom@example.com","responseStatus":"declined"}],
+             "reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":10},{"method":"email","minutes":1440}]},
+             "htmlLink":"https://www.google.com/calendar/event?eid=g1","hangoutLink":"https://meet.google.com/abc-defg-hij"}'
     fi ;;
   "events insert") echo '{"id":"new1","status":"confirmed"}' ;;
   "events patch") echo '{"id":"patched"}' ;;
