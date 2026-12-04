@@ -102,6 +102,10 @@ is named in the last line and in the run's summary, and has not passed.
   (Omarchy's convention); a failure goes to stderr only, as `{ok: false, error: {code, message}}`
   unless output is text, and its `code` (`ErrorKind::code`, or `usage`) is what tells failures apart.
   Keep new commands on this contract; destructive commands take `--yes`.
+- A command that lists events (`agenda`, `today`, `week`) says so where `GHOST_SOURCES` names a file (the CLI's
+  `sources.rs`): a line an event (`listed`, the first 100), which Ghost draws as cards under its answer (Ghost's
+  CONTRACTS.md, "Sources"). It is no part of a command's output, and the skill does not speak of it: the model is
+  told nothing. A command that shows one event in full would say `read`.
 - IDs are prefixed with the account name (`icloud:…`, `google:…`, `hey:…`); a new provider must
   do the same and be added to `provider::open`.
 - No secrets of its own: iCloud uses icloud-session (git dependency pinned by `rev` in the root

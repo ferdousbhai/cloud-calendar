@@ -1,6 +1,7 @@
 mod agent_skill;
 mod cli;
 mod render;
+mod sources;
 
 use clap::Parser;
 use cloud_calendar_api::{self as api, Calendars, Error, ErrorKind, EventChange, NewEvent, Range, config, provider};
@@ -330,6 +331,7 @@ fn agenda(range: Range, what: String) -> api::Result<Out> {
         format!("{} events in {what}", l.items.len()),
     );
     out.human = render::agenda(&l.items, &range);
+    sources::say(&l.items);
     out.ids = l.items.iter().map(|e| e.id.clone()).collect();
     out.warnings = l.warnings;
     Ok(out)

@@ -873,6 +873,38 @@ fn accounts_merge_into_one_agenda() {
         "calendars hidden in Google aren't read"
     );
 
+    // Where a harness asked, the events a listing shows are said to it, a line each, added to what is there; the
+    // command's own output is the same, and nothing is written unasked.
+    assert!(!home.dir.join("sources.jsonl").exists());
+    let sources = home.dir.join("sources.jsonl");
+    let asked = [("GHOST_SOURCES", sources.to_str().unwrap())];
+    let (told, code) = home.json(&["agenda", "--from", "2026-10-12", "--days", "7"], &asked);
+    assert_eq!((code, &told["data"]), (0, &v["data"]));
+    assert_eq!(home.run(&["--styled", "today"], "", &asked).status.code(), Some(0));
+    let said: Vec<Value> = home
+        .file("sources.jsonl")
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(said.len() >= got.len(), "{said:?}");
+    assert_eq!(
+        said.iter()
+            .take(got.len())
+            .map(|s| s["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        got
+    );
+    assert!(
+        said.iter()
+            .all(|s| s["app"] == "cloud-calendar" && s["how"] == "listed")
+    );
+    let lunch = said.iter().find(|s| s["id"] == "hey:401@2026-10-14").unwrap();
+    assert_eq!(lunch["text"], "Café", "where it is, before its notes");
+    assert!(
+        lunch["title"].is_string() && lunch["from"].is_string() && lunch["at"].is_i64(),
+        "{lunch}"
+    );
+
     // Failing accounts are warnings; the rest still answer.
     let (v, code) = home.json(
         &["agenda", "--from", "2026-10-12", "--days", "7"],
