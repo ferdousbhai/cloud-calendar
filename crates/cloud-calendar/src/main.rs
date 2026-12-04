@@ -44,6 +44,9 @@ pub struct Out {
     pub human: String,
     pub ids: Vec<String>,
     pub warnings: Vec<api::AccountWarning>,
+    /// The events it shows, and how: what is said where `GHOST_SOURCES` names a file, unless only their number is
+    /// printed (`--count`), which shows none of them.
+    pub shown: Option<(sources::How, Vec<api::Event>)>,
 }
 
 impl Out {
@@ -55,6 +58,7 @@ impl Out {
             summary,
             ids: Vec::new(),
             warnings: Vec::new(),
+            shown: None,
         }
     }
 }
@@ -154,6 +158,9 @@ fn main() {
     }
     match run(command) {
         Ok(out) => {
+            if let Some((how, events)) = out.shown.as_ref().filter(|_| mode != Mode::Count) {
+                sources::say(events, *how);
+            }
             let mut stdout = std::io::stdout().lock();
             let _ = match mode {
                 Mode::Human => {
@@ -362,9 +369,9 @@ fn agenda(range: Range, what: String) -> api::Result<Out> {
         format!("{} events in {what}", l.items.len()),
     );
     out.human = render::agenda(&l.items, &range);
-    sources::say(&l.items, sources::How::Listed);
     out.ids = l.items.iter().map(|e| e.id.clone()).collect();
     out.warnings = l.warnings;
+    out.shown = Some((sources::How::Listed, l.items));
     Ok(out)
 }
 
@@ -419,12 +426,19 @@ fn search(a: SearchArgs) -> api::Result<Out> {
         None => None,
         Some(wanted) => {
             let l = c.calendars();
-            let ids: Vec<String> = l
+            let named: Vec<&api::Calendar> = l
                 .items
                 .iter()
                 .filter(|cal| cal.id == *wanted || cal.name.to_lowercase() == wanted.to_lowercase())
-                .map(|cal| cal.id.clone())
                 .collect();
+            // No event of a calendar switched off in its account's own app is read: that is not "no events".
+            if let Some(hidden) = named.first().filter(|_| named.iter().all(|cal| cal.hidden)) {
+                return Err(Error::bad_request(format!(
+                    "calendar \"{wanted}\" is hidden in {}'s own calendar app, so its events are not read; show it there to search it",
+                    hidden.account
+                )));
+            }
+            let ids: Vec<String> = named.iter().map(|cal| cal.id.clone()).collect();
             if ids.is_empty() && l.warnings.is_empty() {
                 return Err(Error::new(
                     ErrorKind::NotFound,
@@ -475,9 +489,9 @@ fn search(a: SearchArgs) -> api::Result<Out> {
     }
     let mut out = Out::new(serde_json::to_value(&l.items).unwrap_or_default(), summary);
     out.human = format!("{}{}", render::found(&l.items), out.summary);
-    sources::say(&l.items, sources::How::Listed);
     out.ids = l.items.iter().map(|e| e.id.clone()).collect();
     out.warnings = warnings;
+    out.shown = Some((sources::How::Listed, l.items));
     Ok(out)
 }
 
@@ -608,8 +622,8 @@ fn event(e: EventCommand) -> api::Result<Out> {
                 ),
             );
             out.human = render::event(&shown);
-            sources::say([&shown.event], sources::How::Read);
-            out.ids = vec![shown.event.id];
+            out.ids = vec![shown.event.id.clone()];
+            out.shown = Some((sources::How::Read, vec![shown.event]));
             Ok(out)
         }
         EventCommand::Add(a) => {

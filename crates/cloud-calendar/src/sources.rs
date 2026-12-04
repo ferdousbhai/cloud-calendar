@@ -32,7 +32,7 @@ pub enum How {
 
 /// One line an event: the app, the event's id (an occurrence of a repeating event has its own), how it was shown,
 /// its title, its calendar, when it starts (Unix milliseconds) and where it is, or else the first words of its
-/// notes. The id is the one `cloud-calendar open <id>` takes, which is how Ghost opens a card's event.
+/// notes. The id is the one `cloud-calendar open <id>` takes, the command Ghost is to open a card's event by.
 fn lines<'a>(events: impl IntoIterator<Item = &'a Event>, how: How) -> String {
     let mut out = String::new();
     for e in events.into_iter().take(MOST) {

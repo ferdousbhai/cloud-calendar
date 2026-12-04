@@ -109,6 +109,9 @@ pub struct Calendar {
     pub color: Option<String>,
     /// You can add events to it.
     pub writable: bool,
+    /// Its account's own calendar app has it switched off, so its events are not read here (Google's `selected`).
+    #[serde(skip)]
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]

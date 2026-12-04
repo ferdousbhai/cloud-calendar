@@ -183,6 +183,17 @@ fn detail_of(event: Event, row: &Value) -> EventDetail {
     }
 }
 
+/// The days whose weeks hold an event that starts on UTC day `day`, the likeliest first. The ID's day is UTC's and
+/// HEY's week the account's, so at a week's edge the event is in the week beside it; and which day HEY's week begins
+/// on is the account's to choose, so the day before and the day after are each asked for, not skipped as days of a
+/// week already read.
+fn days_near(day: NaiveDate) -> Vec<NaiveDate> {
+    [Some(day), day.pred_opt(), day.succ_opt()]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
 impl Hey {
     pub fn new(name: &str, cfg: &AccountConfig) -> Self {
         let command = std::env::var(COMMAND_ENV)
@@ -392,6 +403,18 @@ impl Hey {
         }
         Ok((base.to_string(), occurrence.is_some(), day))
     }
+
+    /// The UTC day an event's ID says it starts on, as a listing writes it (`<id>@<day>`, or an occurrence's
+    /// `~<start>`); None for an ID that says none, or that is not a HEY event's.
+    fn day_of(&self, id: &str) -> Option<NaiveDate> {
+        let (_, _, day) = self.target(id).ok()?;
+        let local = provider::local_id(&self.name, "HEY", id).ok()?;
+        match (day, provider::split_occurrence(local).1) {
+            (Some(day), _) => NaiveDate::parse_from_str(&day, "%Y-%m-%d").ok(),
+            (None, Some(occurrence)) => NaiveDate::parse_from_str(occurrence.get(..8)?, "%Y%m%d").ok(),
+            (None, None) => None,
+        }
+    }
 }
 
 impl Provider for Hey {
@@ -447,6 +470,7 @@ impl Provider for Hey {
                     color: nonempty(text(&c["color"])),
                     // HEY refuses events filed to the personal calendar, and to subscriptions.
                     writable: c["owned"] == json!(true) && c["personal"] != json!(true) && c["external"] != json!(true),
+                    hidden: false,
                 })
             })
             .collect())
@@ -499,33 +523,19 @@ impl Provider for Hey {
 
     /// An event's ID says which day it is on, as a listing writes it: HEY finds no event without one.
     fn is_event_id(&self, id: &str) -> bool {
-        self.target(id)
-            .is_ok_and(|(_, occurrence, day)| occurrence || day.is_some())
+        self.day_of(id).is_some()
     }
 
     /// HEY has no read of one event, and no search: the event is found in the week its ID says it starts in, read
     /// as a listing reads it (`hey event week`), which is where the ID came from.
     fn event(&self, id: &str) -> Result<EventDetail> {
-        let (_, _, day) = self.target(id)?;
-        let local = provider::local_id(&self.name, "HEY", id)?;
-        let day = match (day, provider::split_occurrence(local).1) {
-            (Some(day), _) => NaiveDate::parse_from_str(&day, "%Y-%m-%d").ok(),
-            (None, Some(occurrence)) => NaiveDate::parse_from_str(&occurrence[..8], "%Y%m%d").ok(),
-            (None, None) => None,
-        }
-        .ok_or_else(|| {
+        self.target(id)?;
+        let day = self.day_of(id).ok_or_else(|| {
             Error::bad_request(format!(
                 "HEY: {id} doesn't say which day the event is on; use the ID a listing gives it (hey:<id>@<day>)"
             ))
         })?;
-        // The ID's day is UTC's and HEY's week the account's: at a week's edge the event is in the week beside it.
-        let mut asked = Vec::new();
-        for near in [Some(day), day.pred_opt(), day.succ_opt()].into_iter().flatten() {
-            let monday = near - chrono::Days::new(u64::from(chrono::Datelike::weekday(&near).num_days_from_monday()));
-            if asked.contains(&monday) {
-                continue;
-            }
-            asked.push(monday);
+        for near in days_near(day) {
             let data = self.run(&Self::args(&[
                 "event",
                 "week",
@@ -641,6 +651,47 @@ impl Provider for Hey {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    /// HEY's week may begin on a Sunday: an event of Saturday evening west of UTC has Sunday's day in its ID, and
+    /// is in the week Saturday names, which Monday's week of the same Sunday is not.
+    #[test]
+    fn an_event_is_looked_for_in_the_week_of_its_day_and_of_the_days_beside_it() {
+        let d = |day| NaiveDate::from_ymd_opt(2026, 10, day).unwrap();
+        // Sunday 18 October: Saturday is asked for though it is of the same Monday-to-Sunday week.
+        assert_eq!(days_near(d(18)), [d(18), d(17), d(19)]);
+        assert_eq!(
+            days_near(NaiveDate::MAX),
+            [NaiveDate::MAX, NaiveDate::MAX.pred_opt().unwrap()]
+        );
+    }
+
+    /// What `open` takes for a HEY event is what `event show` can find: an ID that says a day.
+    #[test]
+    fn a_hey_event_id_says_the_day_the_event_is_on() {
+        let hey = Hey {
+            name: "hey".into(),
+            command: "hey".into(),
+            account: None,
+        };
+        let d = NaiveDate::from_ymd_opt(2026, 10, 13);
+        assert_eq!(hey.day_of("hey:401@2026-10-13"), d);
+        assert_eq!(hey.day_of("hey:500~20261013T060000Z"), d);
+        assert_eq!(hey.day_of("hey:500~20261013"), d);
+        for id in [
+            "hey:401",
+            "hey:11",
+            "hey:500~abcdefgh",
+            "hey:500~abcdefghabcdefgh",
+            "hey:500~20261313",
+            "hey:x@2026-10-13",
+            "hey:401@soon",
+            "icloud:401@2026-10-13",
+        ] {
+            assert_eq!(hey.day_of(id), None, "{id}");
+            assert!(!hey.is_event_id(id), "{id}");
+        }
+        assert!(hey.is_event_id("hey:401@2026-10-13") && hey.is_event_id("hey:500~20261013T060000Z"));
+    }
 
     #[test]
     fn all_day_days_follow_heys_own_calendar() {

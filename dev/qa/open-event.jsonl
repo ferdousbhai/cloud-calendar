@@ -1,4 +1,4 @@
-# `cloud-calendar open <event id>`, which is how a card in Ghost's bar opens its event: the window starts on the event's
+# `cloud-calendar open <event id>`, the command a card in Ghost's bar is to open its event by: the window starts on the event's
 # week, not on today's, with the event open as a click on it opens it. dev/qa.sh starts the app with `open` and the ID
 # for the `@open` line (bin/check runs all).
 @open google:me@gmail.com/g1

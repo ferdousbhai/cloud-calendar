@@ -319,6 +319,18 @@ fn percent(s: &str) -> String {
         .collect()
 }
 
+/// The path of an event's read (`eventdetail`) or write (`events`): the calendar's guid and the event's are each one
+/// segment of it, whatever they hold. A guid is the UID an invitation or an import brought, which may have a `/`, a
+/// `?` or a `#` in it, and none of those may end the path or begin a query.
+fn event_path(kind: &str, pguid: &str, guid: &str) -> String {
+    format!("{kind}/{}/{}", percent(pguid), percent(guid))
+}
+
+/// Whether a guid can be a segment of a path: not `.` or `..`, which name the path's own folders however written.
+fn segment(guid: &str) -> bool {
+    !guid.is_empty() && guid != "." && guid != ".."
+}
+
 fn query(params: &[(&str, String)]) -> String {
     params
         .iter()
@@ -415,6 +427,7 @@ impl ICloud {
                 .filter(|c| c.starts_with('#'))
                 .map(|c| c.chars().take(7).collect()),
             writable: c["readOnly"] != json!(true),
+            hidden: false,
         })
     }
 
@@ -449,7 +462,7 @@ impl ICloud {
     fn read(&self, pguid: &str, guid: &str) -> Result<(Value, Value)> {
         let (zone, _) = zone()?;
         let data = self.get(
-            &format!("eventdetail/{pguid}/{guid}"),
+            &event_path("eventdetail", pguid, guid),
             &[("lang", "en-us".into()), ("usertz", zone)],
         )?;
         let event = data["Event"]
@@ -475,7 +488,7 @@ impl ICloud {
         let local = provider::local_id(&self.name, "iCloud", id)?;
         let (base, occurrence) = provider::split_occurrence(local);
         base.split_once('/')
-            .filter(|(p, g)| !p.is_empty() && !g.is_empty())
+            .filter(|(p, g)| segment(p) && segment(g))
             .map(|(p, g)| (p, g, occurrence))
             .ok_or_else(|| self.fail(ErrorKind::NotFound, format!("{id} isn't an iCloud event ID")))
     }
@@ -697,7 +710,7 @@ impl Provider for ICloud {
             event.end.instant().with_timezone(&local.1).date_naive(),
         );
         self.post(
-            &format!("events/{pguid}/{guid}"),
+            &event_path("events", pguid, &guid),
             &self.common(&local.0, from, to),
             &body,
         )?;
@@ -752,7 +765,7 @@ impl Provider for ICloud {
         );
         let mut params = self.common(&local.0, from, to);
         params.extend([("methodOverride", "PUT".to_string()), ("ifMatch", etag)]);
-        self.post(&format!("events/{pguid}/{guid}"), &params, &body)
+        self.post(&event_path("events", pguid, guid), &params, &body)
             .map(|_| id.to_string())
     }
 
@@ -768,7 +781,8 @@ impl Provider for ICloud {
             end.instant().with_timezone(&local.1).date_naive(),
         );
         params.extend([("methodOverride", "DELETE".to_string()), ("ifMatch", etag)]);
-        self.post(&format!("events/{pguid}/{guid}"), &params, &body).map(|_| ())
+        self.post(&event_path("events", pguid, guid), &params, &body)
+            .map(|_| ())
     }
 
     fn series_support(&self) -> provider::SeriesSupport {
@@ -796,6 +810,43 @@ mod tests {
     }
 
     use super::*;
+
+    /// An event's guid is whatever its invitation said: it stays one segment of the path that reads it.
+    #[test]
+    fn an_events_guid_is_one_segment_of_its_path_whatever_it_holds() {
+        assert_eq!(
+            event_path(
+                "eventdetail",
+                "home",
+                "1F2E3D4C-0000-4000-8000-000000000000__20261013T080000Z"
+            ),
+            "eventdetail/home/1F2E3D4C-0000-4000-8000-000000000000__20261013T080000Z"
+        );
+        assert_eq!(event_path("eventdetail", "home", "a?b"), "eventdetail/home/a%3Fb");
+        assert_eq!(
+            event_path("events", "ho me", "../../other#x@example.com"),
+            "events/ho%20me/..%2F..%2Fother%23x%40example.com"
+        );
+        let icloud = ICloud::new("icloud", &AccountConfig::default());
+        for id in [
+            "icloud:home/a?b",
+            "icloud:home/../../other",
+            "icloud:home/dentist~20261013",
+        ] {
+            assert!(icloud.is_event_id(id), "{id}");
+        }
+        assert_eq!(icloud.event_parts("icloud:home/../../other").unwrap().1, "../../other");
+        for id in [
+            "icloud:home/..",
+            "icloud:home/.",
+            "icloud:../dentist",
+            "icloud:./dentist",
+            "icloud:home/",
+            "icloud:home",
+        ] {
+            assert!(!icloud.is_event_id(id), "{id}");
+        }
+    }
 
     #[test]
     fn a_rule_is_said_in_apples_words_or_else_as_an_icalendar_rule() {

@@ -105,8 +105,11 @@ is named in the last line and in the run's summary, and has not passed.
 - A command that shows events says so where `GHOST_SOURCES` names a file (the CLI's `sources.rs`): a line an
   event, `listed` for a listing's or a search's (`agenda`, `today`, `week`, `search`; the first 100) and `read` for
   one shown in full (`event show`), which Ghost draws as cards under its answer (Ghost's CONTRACTS.md, "Sources").
-  It is no part of a command's output, and the skill does not speak of it: the model is told nothing. Ghost's bar
-  opens a card by running `cloud-calendar open <id>` with the line's `id` as one argument, so every ID a line says
+  It is no part of a command's output, and the skill does not speak of it: the model is told nothing. A command
+  hands its events to `Out::shown` and `main` says them, unless only their number is printed (`--count`), which
+  shows none. `cloud-calendar open <id>` is the command Ghost's bar is to open a card by, with the line's `id` as
+  one argument (its bar does not yet: `cloud-calendar` is not among the apps in `OPENS` of Ghost's
+  `packages/bar/src/bar.rs`, so a calendar card is a plain row there until it is), so every ID a line says
   must be one `open` takes (`provider::valid_event_id`, then the account's `is_event_id`; the CLI test
   `open_takes_the_id_of_every_event_a_command_shows_and_nothing_else` holds the two together), and anything else is
   a usage error that opens nothing.
@@ -115,7 +118,7 @@ is named in the last line and in the run's summary, and has not passed.
   (`Provider::event`), moves to its week and opens it. `dev/qa/open-event.jsonl` runs both: `@open <id>` in a script
   starts the app so, and the action is what a second launch sends.
 - `search` asks each account through `Provider::search` (Google's `q`; the default reads the window, as iCloud and
-  HEY must) and `Calendars::search` keeps what has every word in the title, location or notes, so the rule is one
+  HEY must, HEY one `hey event week` a week of it) and `Calendars::search` keeps what has every word in the title, location or notes, so the rule is one
   whatever a provider's own search matches.
 - IDs are prefixed with the account name (`icloud:…`, `google:…`, `hey:…`); a new provider must
   do the same and be added to `provider::open`.

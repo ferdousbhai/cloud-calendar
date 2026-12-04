@@ -224,8 +224,10 @@ to a year ahead unless `--since` and `--before` (the day after the last) say oth
 first 20 (`--limit`, up to 500), what is still ahead first and then the past, the latest first, and
 its summary says what it looked through. Google is asked through its own search, which matches
 whole words (`dent` does not find "Dentist" there); iCloud and HEY have none, so their events of the
-window are read and matched here, one read a week for HEY. An account that could not be searched is
-named in the summary and in the warnings. `event show <id>` takes the ID any listing prints, one
+window are read and matched here, one read a week for HEY (about a hundred for the default two years:
+narrow a long search of a HEY account with `--since` and `--before`). An account that could not be searched is
+named in the summary and in the warnings. A calendar hidden in Google Calendar is not read, so naming it with
+`--calendar` is an error that says so, not no events. `event show <id>` takes the ID any listing prints, one
 occurrence of a repeating event included, and shows that occurrence's own times.
 
 ### For agents

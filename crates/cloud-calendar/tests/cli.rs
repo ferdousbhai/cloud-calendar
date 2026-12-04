@@ -1051,6 +1051,23 @@ fn search_finds_events_by_their_words_across_every_account() {
         let (v, code) = search(&home, wrong, &[]);
         assert_eq!((code, v["error"]["code"].as_str()), (1, Some("not_found")), "{v}");
     }
+    // A calendar hidden in Google Calendar is listed, and none of its events is read: that is said, not "0 events".
+    let (v, _) = home.json(&["calendars"], &[]);
+    assert!(
+        ids(&v).contains(&"google:hidden@group.calendar.google.com".to_string()),
+        "{v}"
+    );
+    for hidden in ["Hidden", "google:hidden@group.calendar.google.com"] {
+        let (v, code) = search(&home, &["--calendar", hidden], &[]);
+        assert_eq!((code, v["error"]["code"].as_str()), (1, Some("bad_request")), "{v}");
+        assert!(
+            v["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("hidden in google's own calendar app"),
+            "{v}"
+        );
+    }
 
     // An account that could not be searched is a warning, and the summary names it.
     let (v, code) = search(&home, &["standup"], &[("FAKE_GWS_MODE", "expired")]);
@@ -1065,17 +1082,23 @@ fn search_finds_events_by_their_words_across_every_account() {
     assert_eq!(v["meta"]["warnings"][0]["account"], "google", "{v}");
 
     // Unless told otherwise it looks a year back and a year ahead, and says so.
+    let before = chrono::Utc::now().date_naive();
     let (v, code) = home.json(&["search", "dentist", "--account", "icloud"], &[]);
     assert_eq!(code, 0, "{v}");
-    let today = chrono::Local::now().date_naive();
+    // The command is run with TZ=UTC, so its today is UTC's whatever this machine's is; the day may turn meanwhile.
+    let today = chrono::Utc::now().date_naive();
     let year = chrono::Months::new(12);
-    assert_eq!(
-        v["summary"].as_str().unwrap().split_once(" from ").unwrap().1,
+    let window = |today: chrono::NaiveDate| {
         format!(
             "{} to {} (one year back to one year ahead)",
             today.checked_sub_months(year).unwrap(),
             today.checked_add_months(year).unwrap()
         )
+    };
+    let said = v["summary"].as_str().unwrap().split_once(" from ").unwrap().1;
+    assert!(
+        said == window(before) || said == window(today),
+        "{said}, on {before} or {today}"
     );
     let (v, _) = home.json(&["search", "--account", "icloud", "--since", "2026-10-14"], &[]);
     assert!(
@@ -1166,6 +1189,16 @@ fn search_finds_events_by_their_words_across_every_account() {
         said.iter()
             .all(|s| s["app"] == "cloud-calendar" && s["how"] == "listed")
     );
+    // A count shows no event, so none is said.
+    let counted = home.dir.join("counted.jsonl");
+    for command in [
+        &["search", "--count", "--since", "2026-10-01", "--before", "2026-11-01"][..],
+        &["agenda", "--count", "--from", "2026-10-12", "--days", "7"],
+    ] {
+        let out = home.run(command, "", &[("GHOST_SOURCES", counted.to_str().unwrap())]);
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "9\n", "{command:?}");
+    }
+    assert!(!counted.exists(), "{}", home.file("counted.jsonl"));
 }
 
 #[test]
@@ -1684,7 +1717,7 @@ fn open_runs_the_desktop_app() {
     assert!(v["error"]["message"].as_str().unwrap().contains("no-such-app"), "{v}");
 }
 
-/// `cloud-calendar open <id>` is how Ghost opens a card's event: the app is run with `open` and the ID, as one
+/// `cloud-calendar open <id>` is the command Ghost is to open a card's event by: the app is run with `open` and the ID, as one
 /// argument, for every ID a command shows an event by and says to `GHOST_SOURCES`. What is not an event's ID of a
 /// linked account is a usage error, and runs nothing.
 #[test]
@@ -1737,6 +1770,10 @@ fn open_takes_the_id_of_every_event_a_command_shows_and_nothing_else() {
         &["open", "hey:lunch"],
         &["open", "hey:401"],
         &["open", "hey:401@tomorrow"],
+        &["open", "hey:500~abcdefgh"],
+        &["open", "hey:500~20261313T060000Z"],
+        &["open", "icloud:home/.."],
+        &["open", "icloud:../dentist"],
         &["open", "work:home/dentist"],
         &["open", "iCloud:home/dentist"],
         &["open", ":home/dentist"],

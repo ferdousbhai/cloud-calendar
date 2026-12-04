@@ -590,6 +590,7 @@ impl Google {
             name: if name.is_empty() { id.clone() } else { name },
             color: nonblank(c["backgroundColor"].as_str().map(str::to_string)),
             writable: matches!(c["accessRole"].as_str(), Some("owner" | "writer")),
+            hidden: c["selected"] != json!(true),
         })
     }
 
@@ -783,6 +784,7 @@ impl Provider for Google {
                 name: cal_id.to_string(),
                 color: None,
                 writable: false,
+                hidden: false,
             });
         let event = self
             .to_event(&cal, &e, Some(id))
