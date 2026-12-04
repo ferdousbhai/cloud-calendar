@@ -35,13 +35,15 @@ On Omarchy or Arch Linux (x86_64 and aarch64), from the signed package repositor
 is published:
 
 ```sh
-curl -fsSLO https://github.com/ferdousbhai/cloud-calendar/releases/download/v0.4.1/install.sh
-echo "43bb2bff4b90c9864dd82669c071956b02221846888b4e93c23a2d0527151a01  install.sh" | sha256sum -c && sudo bash install.sh
+sudo bash -c 'f=$(mktemp) && trap "rm -f $f" EXIT &&
+  curl -fsSLo "$f" https://github.com/ferdousbhai/cloud-calendar/releases/download/v0.4.1/install.sh &&
+  echo "43bb2bff4b90c9864dd82669c071956b02221846888b4e93c23a2d0527151a01  $f" | sha256sum -c && bash "$f"'
 systemctl --user enable --now cloud-calendar-notify.timer   # event notifications
 ```
 
-The second line runs the installer only if it is the file this page was written for (its SHA-256),
-so nothing unchecked runs as root. The installer trusts the package-signing key (pinned by
+Root downloads the installer to a file of its own, checks it is the file this page was written for
+(its SHA-256), and runs that same file, so nothing unchecked runs as root, and nothing can change it
+in between. The installer trusts the package-signing key (pinned by
 fingerprint, the same key cloud-mail,
 icloud-for-omarchy, ghost and omacloud use), adds the `[cloud-calendar]` repository (`[cloud-calendar-aarch64]` on ARM)
 and installs the package, bringing one that is already installed up to the repository's version; it also installs

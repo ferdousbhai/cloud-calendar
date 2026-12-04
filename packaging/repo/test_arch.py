@@ -199,7 +199,7 @@ class ReleaseTests(unittest.TestCase):
             pin = '0.4.1' if failure == 'pin' else '0.4.2'
             (root / 'skills/cloud-calendar').mkdir(parents=True)
             for page in ('README.md', 'skills/cloud-calendar/SKILL.md'):
-                (root / page).write_text(f'curl -fsSLO https://github.com/ferdousbhai/cloud-calendar/releases/download/v{pin}/install.sh\n')
+                (root / page).write_text(f'  curl -fsSLo "$f" https://github.com/ferdousbhai/cloud-calendar/releases/download/v{pin}/install.sh &&\n')
                 pin = '0.4.2'
             for args in (['init', '-q'], ['add', '.'], ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'fixture'], ['tag', 'v0.4.2']):
                 subprocess.run(['git', *args], cwd=root, check=True)

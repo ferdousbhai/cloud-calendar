@@ -17,7 +17,7 @@ cargo_version=$(git show "$source_commit:Cargo.toml" | sed -n 's/^version = "\(.
 # (packaging/repo/test.sh holds that to the tagged file). The release they name is this one, or an earlier one that
 # published this same file.
 pinned=$(git show "$source_commit:README.md" "$source_commit:skills/cloud-calendar/SKILL.md" \
-  | sed -n 's|^curl -fsSLO https://github.com/.*/releases/download/v\([0-9.]*\)/install.sh$|\1|p' | sort -u)
+  | sed -n 's|^  curl -fsSLo "\$f" https://github.com/.*/releases/download/v\([0-9.]*\)/install.sh \&\&$|\1|p' | sort -u)
 if [[ $pinned != "$version" ]]; then
   [[ $pinned =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && git show "v$pinned:packaging/repo/install.sh" 2>/dev/null \
     | cmp -s - <(git show "$source_commit:packaging/repo/install.sh") \
