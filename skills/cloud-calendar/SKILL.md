@@ -57,8 +57,7 @@ cloud-calendar event show '<event-id>' --json
 across all accounts; `--account` and `--calendar` (ID or name) narrow it. It
 looks one year back to one year ahead unless `--since`/`--before` say otherwise,
 and returns 20 (`--limit`, up to 500): upcoming first, then past, latest first.
-The summary says the window and total. Use whole words: Google matches no part
-of a word. HEY is read one week a request: narrow its long searches with
+The summary says the window and total. Part of a word matches too. HEY is read one week a request: narrow its long searches with
 `--since`/`--before`. A calendar hidden in Google Calendar is not read, and
 `--calendar` with it is a `bad_request`. `event show` gives one event in full by a listed ID, including one
 occurrence of a repeating event: `repeat`, `attendees` (with `answer`), `alarms`,

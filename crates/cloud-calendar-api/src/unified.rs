@@ -138,10 +138,10 @@ impl Calendars {
 
     /// Events in the range with every one of `words` in the title, the location or the notes, whatever the case,
     /// across every account: those not over at `now` first, the soonest first, then the past, the latest first.
-    /// Each account is asked through its own search where it has one (`Provider::search`); an account that fails
-    /// is a warning, and was not searched.
+    /// Every account's events of the range are read and matched here, so a word matches alike in each (a part of a
+    /// word too, which Google's own search would not find); an account that fails is a warning, and was not searched.
     pub fn search(&self, words: &[String], range: &Range, now: chrono::DateTime<chrono::Utc>) -> Listing<Event> {
-        let mut l = self.each(|p| p.search(words, range));
+        let mut l = self.each(|p| p.events(range));
         l.items.retain(|e| e.has_words(words));
         soonest_first(&mut l.items, now);
         l

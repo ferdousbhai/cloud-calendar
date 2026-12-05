@@ -5,6 +5,8 @@
 #   FAKE_GWS_LOG=<file>   append each invocation's arguments (tab-separated) to <file>
 #   FAKE_GWS_MODE=ok (default) | expired | offline
 #   FAKE_GWS_USER=<address>   who `auth login` signs in (default me@gmail.com)
+#   FAKE_GWS_PAGE=<n>     `events list` answers <n> events a page, with a `nextPageToken` while more are left
+#   FAKE_GWS_PAGE=endless every page of `events list` names a next one
 [[ -n "$FAKE_GWS_LOG" ]] && (IFS=$'\t'; printf '%s\n' "$*") >> "$FAKE_GWS_LOG"
 # The OAuth client comes through the environment; any other client is refused.
 [[ "$GOOGLE_WORKSPACE_CLI_CLIENT_SECRET" == "${FAKE_GWS_SECRET:?}" && -n "$GOOGLE_WORKSPACE_CLI_CLIENT_ID" ]] || { echo '{"error":{"code":401,"message":"invalid_client"}}'; exit 2; }
@@ -32,23 +34,31 @@ case "$2 $3" in
                     {"id":"hidden@group.calendar.google.com","summary":"Hidden","accessRole":"owner"},
                     {"id":"en.usa#holiday@group.v.calendar.google.com","summary":"Holidays","accessRole":"reader","selected":true}]}' ;;
   "events list")
-    # With `q`, Google's own search: an event is found when each word is a whole word of its summary, description,
-    # location or the people invited ("Sara" is invited to the design review).
-    q=$(sed -n 's/.*"q":"\([^"]*\)".*/\1/p' <<< "$params")
-    found() { local w; for w in $q; do grep -qiw -- "$w" <<< "$1" || return 1; done; }
+    # Google's own search (`q`) finds whole words only, and by the people invited too: nothing asks for it.
+    [[ "$params" == *'"q"'* ]] && { echo '{"error":{"code":400,"message":"fake-gws: q is not used"}}'; exit 1; }
     items=()
     if [[ "$params" == *'"me@gmail.com"'* ]]; then
-      found "Design review Sara" && items+=('{"id":"g1","status":"confirmed","summary":"Design review","start":{"dateTime":"2026-10-13T16:00:00+02:00"},"end":{"dateTime":"2026-10-13T17:00:00+02:00"}}')
-      found "Standup" && items+=('{"id":"s1_20261012T080000Z","recurringEventId":"s1","summary":"Standup","start":{"dateTime":"2026-10-12T08:00:00Z"},"end":{"dateTime":"2026-10-12T08:15:00Z"}}')
+      items+=('{"id":"g1","status":"confirmed","summary":"Design review","start":{"dateTime":"2026-10-13T16:00:00+02:00"},"end":{"dateTime":"2026-10-13T17:00:00+02:00"}}')
+      items+=('{"id":"s1_20261012T080000Z","recurringEventId":"s1","summary":"Standup","start":{"dateTime":"2026-10-12T08:00:00Z"},"end":{"dateTime":"2026-10-12T08:15:00Z"}}')
       # Five weeks after the others, past any two weeks a script pages to: only a wide window or its own ID finds it.
-      found "Retro Room 4 What went well" && items+=("$retro")
+      items+=("$retro")
       items+=('{"id":"gone","status":"cancelled"}')
     elif [[ "$params" == *hidden* ]]; then
-      found "Should not show" && items+=('{"id":"h1","summary":"Should not show","start":{"date":"2026-10-13"},"end":{"date":"2026-10-14"}}')
+      items+=('{"id":"h1","summary":"Should not show","start":{"date":"2026-10-13"},"end":{"date":"2026-10-14"}}')
     else
-      found "Columbus Day" && items+=('{"id":"hol1","summary":"Columbus Day","start":{"date":"2026-10-12"},"end":{"date":"2026-10-13"}}')
+      items+=('{"id":"hol1","summary":"Columbus Day","start":{"date":"2026-10-12"},"end":{"date":"2026-10-13"}}')
     fi
-    (IFS=,; printf '{"items":[%s]}\n' "${items[*]}") ;;
+    next=""
+    if [[ "$FAKE_GWS_PAGE" == endless ]]; then
+      next=',"nextPageToken":"more"'
+    elif [[ -n "$FAKE_GWS_PAGE" ]]; then
+      # The token is where the next page starts.
+      from=$(sed -n 's/.*"pageToken":"\([0-9]*\)".*/\1/p' <<< "$params")
+      to=$(( ${from:-0} + FAKE_GWS_PAGE ))
+      (( to < ${#items[@]} )) && next=",\"nextPageToken\":\"$to\""
+      items=("${items[@]:${from:-0}:FAKE_GWS_PAGE}")
+    fi
+    (IFS=,; printf '{"items":[%s]%s}\n' "${items[*]}" "$next") ;;
   "events get")
     if [[ "$params" == *'"eventId":"nope"'* ]]; then
       echo '{"error":{"code":404,"message":"Not Found"}}'; exit 1

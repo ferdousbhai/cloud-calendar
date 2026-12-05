@@ -222,9 +222,8 @@ can be deleted (the whole series) but not changed here: change it in HEY.
 case, in every account (`--account`, `--calendar` by ID or name, narrow it). It looks from a year back
 to a year ahead unless `--since` and `--before` (the day after the last) say otherwise, shows the
 first 20 (`--limit`, up to 500), what is still ahead first and then the past, the latest first, and
-its summary says what it looked through. Google is asked through its own search, which matches
-whole words (`dent` does not find "Dentist" there); iCloud and HEY have none, so their events of the
-window are read and matched here, one read a week for HEY (about a hundred for the default two years:
+its summary says what it looked through. A part of a word finds it too (`dent` finds "Dentist"), in
+every account alike: each account's events of the window are read and matched here, one read a week for HEY (about a hundred for the default two years:
 narrow a long search of a HEY account with `--since` and `--before`). An account that could not be searched is
 named in the summary and in the warnings. A calendar hidden in Google Calendar is not read, so naming it with
 `--calendar` is an error that says so, not no events. `event show <id>` takes the ID any listing prints, one

@@ -88,13 +88,6 @@ pub trait Provider: Send + Sync {
     /// Whether `id` is written as one of this account's event IDs are (not a calendar's, not another account's).
     /// Nothing is read: an event that was deleted still has an ID written so.
     fn is_event_id(&self, id: &str) -> bool;
-    /// Events overlapping the range that may hold every one of `words`: the provider's own search where it has
-    /// one, which may match more than the title, the location and the notes (`Calendars::search` keeps those that
-    /// do), else every event of the range.
-    fn search(&self, words: &[String], range: &Range) -> Result<Vec<Event>> {
-        let _ = words;
-        self.events(range)
-    }
     /// What this provider can do to a repeating event here.
     fn series_support(&self) -> SeriesSupport {
         SeriesSupport {

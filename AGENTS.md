@@ -117,9 +117,10 @@ is named in the last line and in the run's summary, and has not passed.
   application action `show-event`, which reaches the app already running, and `Ui::show_event` reads the event
   (`Provider::event`), moves to its week and opens it. `dev/qa/open-event.jsonl` runs both: `@open <id>` in a script
   starts the app so, and the action is what a second launch sends.
-- `search` asks each account through `Provider::search` (Google's `q`; the default reads the window, as iCloud and
-  HEY must, HEY one `hey event week` a week of it) and `Calendars::search` keeps what has every word in the title, location or notes, so the rule is one
-  whatever a provider's own search matches.
+- `search` reads each account's events of the window (`Provider::events`, every page of them; HEY one
+  `hey event week` a week of it) and `Calendars::search` keeps what has every word in the title, location or notes
+  (`Event::has_words`), so a part of a word matches alike in every account. Google's own search (`q`) is not used: it
+  finds whole words only.
 - IDs are prefixed with the account name (`icloud:…`, `google:…`, `hey:…`); a new provider must
   do the same and be added to `provider::open`.
 - No secrets of its own: iCloud uses icloud-session (git dependency pinned by `rev` in the root

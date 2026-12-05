@@ -66,7 +66,7 @@ pub enum Command {
     },
     /// Find events by the words in their title, location or notes, across every account
     #[command(
-        long_about = "Finds events across every linked account: every word given must be in the event's title, location or notes, whatever its case (no words: every event). It looks from one year back to one year ahead unless --since or --before says otherwise, and shows what is still ahead first, the soonest first, then the past, the latest first. Google is asked through its own search, which matches whole words (`dent` does not find \"Dentist\" there); iCloud and HEY have none, so their events of the window are read and matched here. An account that could not be searched is named in the summary and is a warning.",
+        long_about = "Finds events across every linked account: every word given must be in the event's title, location or notes, whatever its case (no words: every event). It looks from one year back to one year ahead unless --since or --before says otherwise, and shows what is still ahead first, the soonest first, then the past, the latest first. A part of a word finds it too (`dent` finds \"Dentist\"), in every account alike. An account that could not be searched is named in the summary and is a warning.",
         after_help = "EXAMPLES:\n  cloud-calendar search dentist\n  cloud-calendar search lunch sam --since 2026-01-01 --before 2026-07-01\n  cloud-calendar search --calendar Work --account google --since today --limit 50\n  cloud-calendar search standup --ids-only"
     )]
     Search(SearchArgs),

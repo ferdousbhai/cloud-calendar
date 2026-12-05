@@ -974,7 +974,7 @@ fn search_finds_events_by_their_words_across_every_account() {
         "0 events with \"dentist lisbon\" from 2026-10-01 to 2026-11-01"
     );
 
-    // Google is asked through its own search, which takes whole words; the other two are read and matched here.
+    // Every account's events are read and matched here, so a part of a word finds an event in each alike.
     let (v, _) = search(&home, &["standup"], &[]);
     assert_eq!(
         ids(&v),
@@ -986,17 +986,35 @@ fn search_finds_events_by_their_words_across_every_account() {
     );
     let gws = home.file("gws.log");
     assert!(
-        gws.lines()
-            .any(|l| l.contains("events\tlist") && l.contains(r#""q":"standup""#)),
-        "{gws}"
+        gws.contains("events\tlist") && !gws.contains(r#""q""#) && !gws.contains("standup"),
+        "Google's own search finds whole words only, so it is not asked: {gws}"
     );
     assert!(
         !home.file("hey.log").contains("standup"),
         "hey has no search to be asked"
     );
-    let (v, _) = search(&home, &["stand"], &[]);
-    assert_eq!(ids(&v), ["icloud:home/standup~20261013T080000Z"], "{v}");
-    // What Google finds by someone invited is not a match of the title, the location or the notes.
+    // The start of a word and its middle, in Google as in the others; a repeating event is found by its occurrence.
+    let standups = [
+        "icloud:home/standup~20261013T080000Z",
+        "google:me@gmail.com/s1_20261012T080000Z~20261012T080000Z",
+    ];
+    for part in ["stand", "TAND", "dup"] {
+        let (v, _) = search(&home, &[part], &[]);
+        assert_eq!(ids(&v), standups, "{part}: {v}");
+    }
+    for part in ["des", "sign", "esign rev"] {
+        let (v, _) = search(&home, &[part, "--account", "google"], &[]);
+        assert_eq!(ids(&v), ["google:me@gmail.com/g1"], "{part}: {v}");
+    }
+    let (v, _) = search(&home, &["lumb", "--calendar", "Holidays"], &[]);
+    assert_eq!(
+        ids(&v),
+        ["google:en.usa#holiday@group.v.calendar.google.com/hol1"],
+        "{v}"
+    );
+    let (v, _) = search(&home, &["lumb", "--calendar", "Me"], &[]);
+    assert_eq!(ids(&v).len(), 0, "{v}");
+    // Someone invited is not in the title, the location or the notes.
     let (v, _) = search(&home, &["sara"], &[]);
     assert_eq!(ids(&v).len(), 0, "{v}");
 
@@ -1068,6 +1086,54 @@ fn search_finds_events_by_their_words_across_every_account() {
             "{v}"
         );
     }
+
+    // Every page of a Google calendar's window is read: an event a page here, the occurrence on the second, the
+    // event of five weeks later on the third, and a last page with nothing to show.
+    let wide = ["--account", "google", "--since", "2026-10-01", "--before", "2026-12-01"];
+    let paged = [("FAKE_GWS_PAGE", "1")];
+    std::fs::remove_file(home.dir.join("gws.log")).unwrap();
+    for (part, found) in [
+        ("sign", "google:me@gmail.com/g1"),
+        ("tand", "google:me@gmail.com/s1_20261012T080000Z~20261012T080000Z"),
+        ("etr", "google:me@gmail.com/g2"),
+        ("oom went", "google:me@gmail.com/g2"),
+    ] {
+        let (v, code) = home.json(&[&["search", part][..], &wide].concat(), &paged);
+        assert_eq!((code, ids(&v)), (0, vec![found.to_string()]), "{part}: {v}");
+    }
+    let (v, _) = home.json(&[&["search", "--limit", "2"][..], &wide].concat(), &paged);
+    assert_eq!(
+        v["summary"],
+        "the first 2 of 4 events of google from 2026-10-01 to 2026-12-01"
+    );
+    let gws = home.file("gws.log");
+    for token in ["1", "2", "3"] {
+        assert_eq!(
+            gws.lines()
+                .filter(|l| l.contains("me@gmail.com") && l.contains(&format!(r#""pageToken":"{token}""#)))
+                .count(),
+            5,
+            "page {token} of each search: {gws}"
+        );
+    }
+    assert!(!gws.contains(r#""pageToken":"4""#), "{gws}");
+    // Pages without end are a failure that is said, not a search that stopped short.
+    let (v, code) = home.json(
+        &[&["search", "sign"][..], &wide].concat(),
+        &[("FAKE_GWS_PAGE", "endless")],
+    );
+    assert_eq!((code, ids(&v).len()), (0, 0), "{v}");
+    assert!(
+        v["summary"].as_str().unwrap().ends_with("; not searched: google"),
+        "{v}"
+    );
+    assert!(
+        v["meta"]["warnings"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("more events in this window than are read"),
+        "{v}"
+    );
 
     // An account that could not be searched is a warning, and the summary names it.
     let (v, code) = search(&home, &["standup"], &[("FAKE_GWS_MODE", "expired")]);

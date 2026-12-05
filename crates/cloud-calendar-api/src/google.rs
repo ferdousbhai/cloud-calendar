@@ -32,7 +32,7 @@
 //! IDs: a calendar is `google:<calendarId>`, an event `google:<calendarId>/<eventId>`; listings
 //! expand repeating events (`singleEvents`), and an occurrence's edits and deletes go to its series
 //! (`recurringEventId`). One event in full is `events get` (an occurrence's rule from its series, the calendar's
-//! default reminders from the calendar list); a search is `events list` with `q`, Google's own free-text search. Only calendars shown in Google Calendar are read: `selected` true (Google
+//! default reminders from the calendar list); a search reads its window as a listing does, since Google's own search (`q`) finds whole words only. Only calendars shown in Google Calendar are read: `selected` true (Google
 //! omits it for a hidden calendar).
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -78,8 +78,11 @@ const ADDRESS_FILE: &str = "address";
 
 const TIMEOUT: Duration = Duration::from_secs(90);
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(600);
-/// Pages of events read per calendar and window, at most.
+/// Pages of the calendar list read, at most.
 const MAX_PAGES: usize = 10;
+/// Pages of events read per calendar and window before the read is given up as a failure: every page is followed,
+/// since a search that stopped short would say an event is not there. A page holds up to 2500 events.
+const MAX_EVENT_PAGES: usize = 200;
 
 pub struct Google {
     name: String,
@@ -631,13 +634,12 @@ impl Google {
         })
     }
 
-    /// A calendar's events overlapping the range, repeating ones as their occurrences; with `q`, those Google's own
-    /// search finds for it (`events.list`'s `q`: free text over the summary, description, location and the people).
-    fn calendar_events(&self, cal: &Calendar, range: &Range, q: Option<&str>) -> Result<Vec<Event>> {
+    /// A calendar's events overlapping the range, repeating ones as their occurrences, from every page of them.
+    fn calendar_events(&self, cal: &Calendar, range: &Range) -> Result<Vec<Event>> {
         let cal_id = provider::local_id(&self.name, "Google", &cal.id)?;
         let mut out = Vec::new();
         let mut token: Option<String> = None;
-        for _ in 0..MAX_PAGES {
+        for _ in 0..MAX_EVENT_PAGES {
             let mut params = json!({
                 "calendarId": cal_id,
                 "timeMin": range.start.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
@@ -646,9 +648,6 @@ impl Google {
                 "orderBy": "startTime",
                 "maxResults": 2500,
             });
-            if let Some(q) = q {
-                params["q"] = json!(q);
-            }
             if let Some(t) = &token {
                 params["pageToken"] = json!(t);
             }
@@ -663,21 +662,27 @@ impl Google {
             );
             token = nonblank(page["nextPageToken"].as_str().map(str::to_string));
             if token.is_none() {
-                break;
+                return Ok(out);
             }
         }
-        Ok(out)
+        Err(self.fail(
+            ErrorKind::AccountUnavailable,
+            format!(
+                "calendar \"{}\" has more events in this window than are read ({MAX_EVENT_PAGES} pages): narrow the window",
+                cal.name
+            ),
+        ))
     }
 
     /// The events of every calendar shown in Google Calendar, over the range (see `calendar_events`).
-    fn shown_events(&self, range: &Range, q: Option<&str>) -> Result<Vec<Event>> {
+    fn shown_events(&self, range: &Range) -> Result<Vec<Event>> {
         let list = self.calendar_list()?;
         let cals: Vec<Calendar> = list
             .iter()
             .filter(|c| c["selected"] == json!(true))
             .filter_map(|c| self.to_calendar(c))
             .collect();
-        let results = crate::concurrency::map(&cals, |c| self.calendar_events(c, range, q));
+        let results = crate::concurrency::map(&cals, |c| self.calendar_events(c, range));
         let mut out = Vec::new();
         for r in results {
             out.extend(r.unwrap_or_else(|_| Err(self.fail(ErrorKind::AccountUnavailable, "failed unexpectedly")))?);
@@ -755,12 +760,7 @@ impl Provider for Google {
     }
 
     fn events(&self, range: &Range) -> Result<Vec<Event>> {
-        self.shown_events(range, None)
-    }
-
-    fn search(&self, words: &[String], range: &Range) -> Result<Vec<Event>> {
-        let q = words.join(" ");
-        self.shown_events(range, Some(q.trim()).filter(|q| !q.is_empty()))
+        self.shown_events(range)
     }
 
     fn is_event_id(&self, id: &str) -> bool {
